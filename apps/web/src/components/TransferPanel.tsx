@@ -13,6 +13,7 @@ import {
   isPostQuantumScheme,
 } from "@aegis/sdk";
 import { formatXlm, parseXlmToStroops } from "../lib/config";
+import { formatFriendlyError } from "../lib/errors";
 import { ArrowUpRight } from "lucide-react";
 
 export function TransferPanel({
@@ -60,7 +61,7 @@ export function TransferPanel({
       await fundWithFriendbot(kp.publicKey());
       setRecipient(kp.publicKey());
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFriendlyError(err, "Action failed. Please try again."));
     } finally {
       setBusy(null);
     }
@@ -96,7 +97,7 @@ export function TransferPanel({
       setLastTx(tx);
       onTxComplete(tx, `Sent ${amount} XLM`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFriendlyError(err, "Action failed. Please try again."));
     } finally {
       setBusy(null);
     }

@@ -14,6 +14,7 @@ import {
   keypairToSignerConfig,
 } from "@aegis/sdk";
 import { DEPLOYMENT } from "../lib/config";
+import { formatFriendlyError } from "../lib/errors";
 
 type PresetId = "hybrid_vault" | "pure_pq_65" | "locked_87";
 
@@ -186,21 +187,33 @@ export function VaultSetup({
         fundTxHash: fundTx.hash,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFriendlyError(err, "Failed to create account. Please try again."));
     } finally {
       setBusyStep(null);
     }
   }
 
-  async function handleImportDecrypt() {
-    if (!pendingStore || !importPass) return;
+  async function handleImportDecrypt(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!pendingStore) {
+      setError("Choose a backup file first.");
+      return;
+    }
+    if (!importPass) {
+      setError("Enter your backup passphrase.");
+      return;
+    }
     setError(null);
     try {
-      setBusyStep("Restoring...");
+      setBusyStep("Decrypting backup...");
+      if (!globalThis.crypto?.subtle) {
+        throw new Error("WebCrypto is unavailable here. Open the app via http://localhost:5173.");
+      }
       const keypairs = await decryptKeystore(pendingStore, importPass);
+      setBusyStep("Connecting to Testnet...");
       const sponsor = await createTestnetSponsor();
-      const addr = pendingStore.metadata.accountAddress;
-      if (!addr) throw new Error("Backup is missing an account address.");
+      const addr = pendingStore.metadata?.accountAddress;
+      if (!addr) throw new Error("Backup file is missing an account address.");
       onVaultReady({
         accountAddress: addr,
         sponsor,
@@ -209,7 +222,7 @@ export function VaultSetup({
         fundTxHash: "",
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Wrong passphrase or invalid file.");
+      setError(formatFriendlyError(err, "Wrong passphrase or invalid backup file."));
     } finally {
       setBusyStep(null);
     }
@@ -323,7 +336,10 @@ export function VaultSetup({
       )}
 
       {mode === "restore" && (
-        <div className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5">
+        <form
+          onSubmit={handleImportDecrypt}
+          className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5"
+        >
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="cursor-pointer rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50">
               {pendingStore ? `${pendingStore.metadata.keyCount} keys loaded` : "Choose backup"}
@@ -333,12 +349,26 @@ export function VaultSetup({
                 className="hidden"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = "";
                   if (!file) return;
                   try {
-                    setPendingStore(JSON.parse(await file.text()) as EncryptedKeystore);
+                    const parsed = JSON.parse(await file.text()) as Partial<EncryptedKeystore>;
+                    if (
+                      parsed.version !== 1 ||
+                      !parsed.saltHex ||
+                      !parsed.ivHex ||
+                      !parsed.ciphertextHex ||
+                      !parsed.metadata?.accountAddress
+                    ) {
+                      setPendingStore(null);
+                      setError("This file is not a valid Aegis backup (.aegis.json).");
+                      return;
+                    }
+                    setPendingStore(parsed as EncryptedKeystore);
                     setError(null);
                   } catch {
-                    setError("Invalid backup file.");
+                    setPendingStore(null);
+                    setError("Could not read file — make sure it is a valid JSON backup.");
                   }
                 }}
               />
@@ -349,13 +379,16 @@ export function VaultSetup({
                 <input
                   type="password"
                   value={importPass}
-                  onChange={(e) => setImportPass(e.target.value)}
+                  onChange={(e) => {
+                    setImportPass(e.target.value);
+                    if (error) setError(null);
+                  }}
                   placeholder="Passphrase"
                   className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
                 />
                 <button
-                  disabled={!!busyStep || !importPass}
-                  onClick={handleImportDecrypt}
+                  type="submit"
+                  disabled={!!busyStep}
                   className="rounded-lg bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                 >
                   {busyStep ?? "Restore"}
@@ -365,11 +398,14 @@ export function VaultSetup({
           </div>
 
           {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+            >
               {error}
             </div>
           )}
-        </div>
+        </form>
       )}
     </div>
   );

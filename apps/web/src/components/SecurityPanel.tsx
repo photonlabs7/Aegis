@@ -16,6 +16,7 @@ import {
   keypairToSignerConfig,
 } from "@aegis/sdk";
 import { formatXlm } from "../lib/config";
+import { formatFriendlyError } from "../lib/errors";
 
 export function SecurityPanel({
   client,
@@ -79,7 +80,7 @@ export function SecurityPanel({
       });
       onTxComplete(tx, "Enabled Q-Day Lock");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFriendlyError(err, "Action failed. Please try again."));
     } finally {
       setBusy(null);
     }
@@ -110,7 +111,7 @@ export function SecurityPanel({
       onAddLocalKeypair(newOwner);
       onTxComplete(tx, "Upgraded owner to ML-DSA-87");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFriendlyError(err, "Action failed. Please try again."));
     } finally {
       setBusy(null);
     }
@@ -140,7 +141,7 @@ export function SecurityPanel({
       onAddLocalKeypair(newOwner);
       onTxComplete(tx, "Started recovery");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFriendlyError(err, "Action failed. Please try again."));
     } finally {
       setBusy(null);
     }
@@ -158,7 +159,7 @@ export function SecurityPanel({
       });
       onTxComplete(tx, "Cancelled recovery");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFriendlyError(err, "Action failed. Please try again."));
     } finally {
       setBusy(null);
     }
@@ -175,7 +176,7 @@ export function SecurityPanel({
       });
       onTxComplete(tx, "Completed recovery");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFriendlyError(err, "Action failed. Please try again."));
     } finally {
       setBusy(null);
     }
