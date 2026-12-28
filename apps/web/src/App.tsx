@@ -102,7 +102,7 @@ export default function App() {
     setKeypairs([]);
     setBackedUp(true);
     setHistory([]);
-    setTab("account");
+    setTab("security");
   }
 
   function handleSwitchAccount() {
@@ -267,7 +267,7 @@ export default function App() {
             onVaultReady={handleVaultReady}
             onInspectAddress={handleInspectAddress}
           />
-        ) : tab === "account" ? (
+        ) : tab === "account" && sponsor ? (
           <div className="space-y-6">
             <TransferPanel
               client={client}
