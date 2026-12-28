@@ -20,29 +20,26 @@ type PresetId = "hybrid_vault" | "pure_pq_65" | "locked_87";
 const PRESETS: Array<{
   id: PresetId;
   title: string;
-  spec: string;
-  summary: string;
+  tag: string;
+  desc: string;
 }> = [
   {
     id: "hybrid_vault",
-    title: "Hybrid Vault + Guardians",
-    spec: "ML-DSA-65 + Ed25519 · Daily session key · 2 guardians",
-    summary:
-      "Requires both post-quantum and classical signatures until you enable Q-Day Lock. Includes a 50 XLM daily spending key and 2-of-2 guardian recovery.",
+    title: "Hybrid + Recovery",
+    tag: "ML-DSA-65 + Ed25519",
+    desc: "Post-quantum and classical keys, 50 XLM daily key, and 2-of-2 guardian recovery.",
   },
   {
     id: "pure_pq_65",
-    title: "Pure Post-Quantum",
-    spec: "ML-DSA-65 owner · ML-DSA-44 session key",
-    summary:
-      "Post-quantum ownership from day one, paired with a daily spending key capped at 50 XLM per transfer.",
+    title: "Post-Quantum",
+    tag: "ML-DSA-65",
+    desc: "ML-DSA-65 owner key with a 50 XLM daily spending key.",
   },
   {
     id: "locked_87",
-    title: "Cold Vault (Q-Day Locked)",
-    spec: "ML-DSA-87 only · Locked",
-    summary:
-      "Maximum NIST Level 5 post-quantum security. Classical keys are permanently disabled from creation.",
+    title: "Cold Vault",
+    tag: "ML-DSA-87 · Locked",
+    desc: "ML-DSA-87 only. Classical keys permanently disabled.",
   },
 ];
 
@@ -74,10 +71,9 @@ export function VaultSetup({
   async function handleDeploy() {
     setError(null);
     try {
-      setBusyStep("Preparing Testnet account...");
+      setBusyStep("Creating account...");
       const sponsor = await createTestnetSponsor();
 
-      setBusyStep("Generating keys in browser...");
       let keypairs: AegisKeypair[] = [];
       let policy: AccountPolicy;
       const XLM = 10_000_000n;
@@ -85,17 +81,17 @@ export function VaultSetup({
       if (preset === "hybrid_vault") {
         keypairs = [
           generateAegisKeypair(SignerScheme.MlDsa65, {
-            label: "primary-mldsa-65",
+            label: "primary-65",
             role: SignerRole.Owner,
             weight: 2,
           }),
           generateAegisKeypair(SignerScheme.Ed25519, {
-            label: "hybrid-ed25519",
+            label: "classic-ed25519",
             role: SignerRole.Owner,
             weight: 1,
           }),
           generateAegisKeypair(SignerScheme.MlDsa44, {
-            label: "daily-session-44",
+            label: "daily-44",
             role: SignerRole.Session,
             weight: 1,
           }),
@@ -124,12 +120,12 @@ export function VaultSetup({
       } else if (preset === "pure_pq_65") {
         keypairs = [
           generateAegisKeypair(SignerScheme.MlDsa65, {
-            label: "owner-mldsa-65",
+            label: "owner-65",
             role: SignerRole.Owner,
             weight: 2,
           }),
           generateAegisKeypair(SignerScheme.MlDsa44, {
-            label: "session-mldsa-44",
+            label: "daily-44",
             role: SignerRole.Session,
             weight: 1,
           }),
@@ -148,7 +144,7 @@ export function VaultSetup({
       } else {
         keypairs = [
           generateAegisKeypair(SignerScheme.MlDsa87, {
-            label: "cold-owner-87",
+            label: "cold-87",
             role: SignerRole.Owner,
             weight: 2,
           }),
@@ -167,7 +163,6 @@ export function VaultSetup({
       }
 
       const salt = crypto.getRandomValues(new Uint8Array(32));
-      setBusyStep("Deploying smart account...");
       const { accountAddress, tx: deployTx } = await client.deployAccount({
         factoryId: DEPLOYMENT.contracts.pqFactory,
         sponsor,
@@ -176,7 +171,7 @@ export function VaultSetup({
         policy,
       });
 
-      setBusyStep("Funding with 500 Testnet XLM...");
+      setBusyStep("Funding 500 XLM...");
       const fundTx = await client.fundAccountXlm({
         sponsor,
         accountAddress,
@@ -201,11 +196,11 @@ export function VaultSetup({
     if (!pendingStore || !importPass) return;
     setError(null);
     try {
-      setBusyStep("Decrypting keystore...");
+      setBusyStep("Restoring...");
       const keypairs = await decryptKeystore(pendingStore, importPass);
       const sponsor = await createTestnetSponsor();
       const addr = pendingStore.metadata.accountAddress;
-      if (!addr) throw new Error("Keystore is missing an account address.");
+      if (!addr) throw new Error("Backup is missing an account address.");
       onVaultReady({
         accountAddress: addr,
         sponsor,
@@ -214,31 +209,29 @@ export function VaultSetup({
         fundTxHash: "",
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not decrypt keystore.");
+      setError(err instanceof Error ? err.message : "Wrong passphrase or invalid file.");
     } finally {
       setBusyStep(null);
     }
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
-          Quantum-safe accounts on Stellar
+        <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
+          Quantum-safe accounts
         </h1>
-        <p className="mt-1.5 text-sm text-neutral-600">
-          Smart accounts protected by post-quantum ML-DSA signatures. Private keys stay in your
-          browser; only compact key hashes live on-chain.
+        <p className="mt-1 text-sm text-neutral-500">
+          Post-quantum smart accounts on Stellar Testnet.
         </p>
       </div>
 
-      {/* Sub-mode switcher */}
-      <div className="flex gap-5 border-b border-neutral-200 text-sm">
+      <div className="flex gap-5 border-b border-neutral-200 text-xs font-medium">
         {(
           [
-            ["create", "New account"],
-            ["inspect", "Inspect address"],
-            ["restore", "Restore backup"],
+            ["create", "Create"],
+            ["inspect", "Inspect"],
+            ["restore", "Restore"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -247,7 +240,7 @@ export function VaultSetup({
               setMode(id);
               setError(null);
             }}
-            className={`-mb-px border-b-2 pb-2.5 font-medium transition-colors ${
+            className={`-mb-px border-b-2 pb-2.5 transition-colors ${
               mode === id
                 ? "border-neutral-900 text-neutral-900"
                 : "border-transparent text-neutral-500 hover:text-neutral-800"
@@ -259,7 +252,7 @@ export function VaultSetup({
       </div>
 
       {mode === "create" && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <div className="divide-y divide-neutral-200 overflow-hidden rounded-xl border border-neutral-200 bg-white">
             {PRESETS.map((p) => {
               const selected = preset === p.id;
@@ -267,8 +260,8 @@ export function VaultSetup({
                 <label
                   key={p.id}
                   onClick={() => setPreset(p.id)}
-                  className={`flex cursor-pointer items-start gap-3.5 p-4 transition-colors ${
-                    selected ? "bg-neutral-50" : "hover:bg-neutral-50/60"
+                  className={`flex cursor-pointer items-start gap-3 p-4 transition-colors ${
+                    selected ? "bg-neutral-50" : "hover:bg-neutral-50/50"
                   }`}
                 >
                   <input
@@ -276,14 +269,14 @@ export function VaultSetup({
                     name="preset"
                     checked={selected}
                     onChange={() => setPreset(p.id)}
-                    className="mt-1 h-4 w-4 accent-neutral-900"
+                    className="mt-0.5 h-4 w-4 accent-neutral-900"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="flex items-baseline justify-between gap-2">
                       <span className="text-sm font-medium text-neutral-900">{p.title}</span>
-                      <span className="font-mono text-xs text-neutral-500">{p.spec}</span>
+                      <span className="font-mono text-[11px] text-neutral-500">{p.tag}</span>
                     </div>
-                    <p className="mt-1 text-xs leading-relaxed text-neutral-600">{p.summary}</p>
+                    <p className="mt-0.5 text-xs text-neutral-500">{p.desc}</p>
                   </div>
                 </label>
               );
@@ -296,16 +289,13 @@ export function VaultSetup({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-neutral-500">
-              Deploys a new contract account and funds 500 Testnet XLM automatically.
-            </p>
+          <div className="flex justify-end">
             <button
               disabled={!!busyStep}
               onClick={handleDeploy}
-              className="rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
             >
-              {busyStep ?? "Deploy account"}
+              {busyStep ?? "Create account"}
             </button>
           </div>
         </div>
@@ -313,14 +303,8 @@ export function VaultSetup({
 
       {mode === "inspect" && (
         <div className="rounded-xl border border-neutral-200 bg-white p-5">
-          <label className="block text-xs font-medium text-neutral-700">
-            Contract account address
-          </label>
-          <p className="mt-0.5 text-xs text-neutral-500">
-            Pre-filled with our live verified Testnet account. Inspect signers, policy, and balance
-            read-only.
-          </p>
-          <div className="mt-3 flex gap-2">
+          <label className="block text-xs font-medium text-neutral-700">Account address</label>
+          <div className="mt-2 flex gap-2">
             <input
               value={inspectInput}
               onChange={(e) => setInspectInput(e.target.value)}
@@ -330,7 +314,7 @@ export function VaultSetup({
             <button
               disabled={!inspectInput.trim().startsWith("C")}
               onClick={() => onInspectAddress(inspectInput.trim())}
-              className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
+              className="rounded-lg bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
             >
               Open
             </button>
@@ -339,17 +323,10 @@ export function VaultSetup({
       )}
 
       {mode === "restore" && (
-        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white p-5">
-          <div>
-            <div className="text-sm font-medium text-neutral-900">Restore encrypted keystore</div>
-            <p className="mt-0.5 text-xs text-neutral-500">
-              Import an encrypted <code>.aegis.json</code> backup file to restore your keys.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <label className="cursor-pointer rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50">
-              {pendingStore ? `Selected (${pendingStore.metadata.keyCount} keys)` : "Choose file"}
+              {pendingStore ? `${pendingStore.metadata.keyCount} keys loaded` : "Choose backup"}
               <input
                 type="file"
                 accept=".json"
@@ -358,11 +335,10 @@ export function VaultSetup({
                   const file = e.target.files?.[0];
                   if (!file) return;
                   try {
-                    const txt = await file.text();
-                    setPendingStore(JSON.parse(txt) as EncryptedKeystore);
+                    setPendingStore(JSON.parse(await file.text()) as EncryptedKeystore);
                     setError(null);
                   } catch {
-                    setError("Invalid JSON file.");
+                    setError("Invalid backup file.");
                   }
                 }}
               />
@@ -382,7 +358,7 @@ export function VaultSetup({
                   onClick={handleImportDecrypt}
                   className="rounded-lg bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                 >
-                  {busyStep ?? "Unlock"}
+                  {busyStep ?? "Restore"}
                 </button>
               </>
             )}

@@ -70,14 +70,14 @@ export function SecurityPanel({
   async function handleQDayLock() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Activating Q-Day Lock...");
+    setBusy("Locking...");
     try {
       const tx = await client.activateQDayLock({
         sponsor,
         accountAddress: summary.accountAddress,
         signers: getActiveAdminSigners(),
       });
-      onTxComplete(tx, "Activated Q-Day Lock");
+      onTxComplete(tx, "Enabled Q-Day Lock");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -88,14 +88,14 @@ export function SecurityPanel({
   async function handleRotateToMlDsa87() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Rotating owner to ML-DSA-87...");
+    setBusy("Upgrading...");
     try {
       const adminSigners = getActiveAdminSigners();
       const oldPqOwner = adminSigners.find((k) => isPostQuantumScheme(k.scheme));
-      if (!oldPqOwner) throw new Error("No active ML-DSA owner key available.");
+      if (!oldPqOwner) throw new Error("No active ML-DSA owner key.");
 
       const newOwner = generateAegisKeypair(SignerScheme.MlDsa87, {
-        label: `owner-87-${Math.floor(Date.now() / 1000) % 1000}`,
+        label: `owner-87`,
         role: SignerRole.Owner,
         weight: oldPqOwner.weight,
       });
@@ -108,7 +108,7 @@ export function SecurityPanel({
         signers: adminSigners,
       });
       onAddLocalKeypair(newOwner);
-      onTxComplete(tx, `Rotated owner → ${newOwner.label} (ML-DSA-87)`);
+      onTxComplete(tx, "Upgraded owner to ML-DSA-87");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -119,12 +119,12 @@ export function SecurityPanel({
   async function handleInitiateRecovery() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Initiating guardian recovery...");
+    setBusy("Starting recovery...");
     try {
       const guardians = getActiveGuardians();
-      if (guardians.length === 0) throw new Error("No guardian keys available locally.");
+      if (guardians.length === 0) throw new Error("No guardian keys available.");
       const newOwner = generateAegisKeypair(SignerScheme.MlDsa87, {
-        label: `recovered-87-${Math.floor(Date.now() / 1000) % 1000}`,
+        label: "recovered-87",
         role: SignerRole.Owner,
         weight: summary.policy.adminThreshold,
       });
@@ -138,7 +138,7 @@ export function SecurityPanel({
         guardians,
       });
       onAddLocalKeypair(newOwner);
-      onTxComplete(tx, `Recovery initiated → ${newOwner.label}`);
+      onTxComplete(tx, "Started recovery");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -149,7 +149,7 @@ export function SecurityPanel({
   async function handleCancelRecovery() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Cancelling recovery...");
+    setBusy("Cancelling...");
     try {
       const tx = await client.cancelRecovery({
         sponsor,
@@ -167,13 +167,13 @@ export function SecurityPanel({
   async function handleExecuteRecovery() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Executing recovery...");
+    setBusy("Completing...");
     try {
       const tx = await client.executeRecovery({
         sponsor,
         accountAddress: summary.accountAddress,
       });
-      onTxComplete(tx, "Executed recovery");
+      onTxComplete(tx, "Completed recovery");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -183,7 +183,7 @@ export function SecurityPanel({
 
   async function handleExportKeystore() {
     if (!exportPass.trim()) {
-      setError("Enter a passphrase before exporting.");
+      setError("Enter a passphrase first.");
       return;
     }
     setError(null);
@@ -212,111 +212,88 @@ export function SecurityPanel({
         </div>
       )}
 
-      {/* Signers */}
       <section className="rounded-xl border border-neutral-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-5 py-4">
-          <div>
-            <h2 className="text-sm font-semibold text-neutral-900">
-              Signers ({summary.signers.length})
-            </h2>
-            <p className="text-xs text-neutral-500">
-              Only 32-byte key hashes are stored on-chain.
-            </p>
-          </div>
+        <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-3.5">
+          <h2 className="text-sm font-semibold text-neutral-900">Keys</h2>
           {sponsor && (
             <button
               disabled={!!busy}
               onClick={handleRotateToMlDsa87}
               className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
             >
-              {busy?.startsWith("Rotating") ? busy : "Upgrade owner to ML-DSA-87"}
+              {busy === "Upgrading..." ? busy : "Upgrade to ML-DSA-87"}
             </button>
           )}
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-neutral-100 bg-neutral-50/70 text-neutral-500">
-              <tr>
-                <th className="px-5 py-2.5 font-medium">Label</th>
-                <th className="px-3 py-2.5 font-medium">Scheme</th>
-                <th className="px-3 py-2.5 font-medium">Role</th>
-                <th className="px-3 py-2.5 font-medium">Weight</th>
-                <th className="px-3 py-2.5 font-medium">Key commitment</th>
-                <th className="px-5 py-2.5 text-right font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {summary.signers.map((s) => {
-                const spec = SCHEME_SPECS[s.scheme];
-                const hex = bytesToHex(s.keyId);
-                return (
-                  <tr key={hex} className={!s.active ? "text-neutral-400" : ""}>
-                    <td className="px-5 py-3 font-medium text-neutral-900">{s.label}</td>
-                    <td className="px-3 py-3 font-mono text-[11px]">{spec.name}</td>
-                    <td className="px-3 py-3 text-neutral-600">
-                      {s.role === SignerRole.Owner
-                        ? "Owner"
-                        : s.role === SignerRole.Session
-                        ? "Session"
-                        : "Guardian"}
-                    </td>
-                    <td className="px-3 py-3 font-mono tabular-nums">{s.weight}</td>
-                    <td className="px-3 py-3 font-mono text-[11px] text-neutral-500">
-                      {hex.slice(0, 10)}…{hex.slice(-6)}
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      <span
-                        className={
-                          s.active ? "text-emerald-700" : "text-neutral-400 line-through"
-                        }
-                      >
-                        {s.active ? "Active" : "Disabled"}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-neutral-100 bg-neutral-50/70 text-neutral-500">
+            <tr>
+              <th className="px-5 py-2.5 font-medium">Name</th>
+              <th className="px-3 py-2.5 font-medium">Algorithm</th>
+              <th className="px-3 py-2.5 font-medium">Role</th>
+              <th className="px-5 py-2.5 text-right font-medium">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-neutral-100">
+            {summary.signers.map((s) => {
+              const spec = SCHEME_SPECS[s.scheme];
+              const hex = bytesToHex(s.keyId);
+              return (
+                <tr key={hex} className={!s.active ? "text-neutral-400" : ""}>
+                  <td className="px-5 py-3 font-medium text-neutral-900">{s.label}</td>
+                  <td className="px-3 py-3 font-mono text-[11px]">{spec.name}</td>
+                  <td className="px-3 py-3 text-neutral-600">
+                    {s.role === SignerRole.Owner
+                      ? "Owner"
+                      : s.role === SignerRole.Session
+                      ? "Daily"
+                      : "Guardian"}
+                  </td>
+                  <td className="px-5 py-3 text-right">
+                    <span
+                      className={s.active ? "text-emerald-700" : "text-neutral-400 line-through"}
+                    >
+                      {s.active ? "Active" : "Disabled"}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </section>
 
-      {/* Policy & Limits */}
       <section className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
-          <div className="max-w-md">
-            <div className="text-sm font-semibold text-neutral-900">Authentication mode</div>
+        <div className="flex items-center justify-between gap-4 p-5">
+          <div>
+            <div className="text-sm font-medium text-neutral-900">Q-Day Lock</div>
             <p className="mt-0.5 text-xs text-neutral-500">
               {summary.policy.qDayLocked
-                ? "Q-Day Lock is permanently active. Only post-quantum ML-DSA signatures are accepted."
-                : summary.policy.authMode === AuthMode.HybridRequired
-                ? "Hybrid mode requires both a post-quantum and a classical signature. Enable Q-Day Lock to permanently disable classical keys."
-                : "Post-quantum only mode accepts ML-DSA signatures."}
+                ? "Classical keys are permanently disabled."
+                : "Permanently disable classical keys."}
             </p>
           </div>
           {summary.policy.qDayLocked ? (
             <span className="rounded-md bg-neutral-900 px-2.5 py-1 text-xs font-medium text-white">
-              Post-quantum only (Locked)
+              Locked
             </span>
           ) : sponsor ? (
             <button
               disabled={!!busy}
               onClick={handleQDayLock}
-              className="rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+              className="rounded-lg border border-red-300 bg-white px-3.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
             >
-              {busy?.startsWith("Activating") ? busy : "Activate Q-Day Lock"}
+              {busy === "Locking..." ? busy : "Lock"}
             </button>
           ) : (
-            <span className="text-xs font-medium text-neutral-600">
-              {summary.policy.authMode === AuthMode.HybridRequired ? "Hybrid" : "Post-quantum only"}
-            </span>
+            <span className="text-xs text-neutral-500">Unlocked</span>
           )}
         </div>
 
         <div className="p-5">
           <div className="flex items-baseline justify-between text-xs">
-            <span className="font-medium text-neutral-900">24h session spending limit</span>
+            <span className="font-medium text-neutral-900">Daily limit</span>
             <span className="font-mono tabular-nums text-neutral-600">
               {formatXlm(spent)} / {formatXlm(dailyLimit)} XLM
             </span>
@@ -327,43 +304,39 @@ export function SecurityPanel({
               style={{ width: `${pct}%` }}
             />
           </div>
-          <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-neutral-500">
-            <span>Per-tx cap: {formatXlm(summary.policy.sessionTxLimit)} XLM</span>
-            <span>
-              Admin weight: {summary.policy.adminThreshold} · Transfer weight:{" "}
-              {summary.policy.transferThreshold}
-            </span>
+          <div className="mt-1.5 text-[11px] text-neutral-500">
+            Max {formatXlm(summary.policy.sessionTxLimit)} XLM per transfer
           </div>
         </div>
 
         <div className="p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <div className="text-sm font-semibold text-neutral-900">Guardian recovery</div>
+              <div className="text-sm font-medium text-neutral-900">Recovery</div>
               <p className="mt-0.5 text-xs text-neutral-500">
-                Quorum {summary.policy.guardianThreshold} · Timelock{" "}
-                {summary.policy.recoveryDelaySecs.toString()}s
+                {summary.policy.guardianThreshold} guardians ·{" "}
+                {summary.policy.recoveryDelaySecs.toString()}s delay
               </p>
             </div>
             {!pending && sponsor && summary.policy.guardianThreshold > 0 && (
               <button
                 disabled={!!busy}
                 onClick={handleInitiateRecovery}
-                className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
+                className="rounded-lg border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
               >
-                {busy?.startsWith("Initiating") ? busy : "Initiate recovery"}
+                {busy === "Starting recovery..." ? busy : "Start recovery"}
               </button>
             )}
           </div>
 
           {pending && (
-            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-3.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-neutral-900">
-                  Pending → {pending.newOwnerLabel} ({SCHEME_SPECS[pending.newOwnerScheme].name})
+                  New owner: {pending.newOwnerLabel}
                 </span>
                 <span className="font-mono tabular-nums text-amber-800">
-                  {remainingSecs > 0 ? `${remainingSecs}s remaining` : "Ready to execute"}
+                  {remainingSecs > 0 ? `${remainingSecs}s` : "Ready"}
                 </span>
               </div>
               {sponsor && (
@@ -373,14 +346,14 @@ export function SecurityPanel({
                     onClick={handleExecuteRecovery}
                     className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                   >
-                    Execute recovery
+                    Execute
                   </button>
                   <button
                     disabled={!!busy}
                     onClick={handleCancelRecovery}
                     className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
                   >
-                    Cancel as owner
+                    Cancel
                   </button>
                 </div>
               )}
@@ -390,23 +363,20 @@ export function SecurityPanel({
 
         {keypairs.length > 0 && (
           <div className="p-5">
-            <div className="text-sm font-semibold text-neutral-900">Encrypted backup</div>
-            <p className="mt-0.5 text-xs text-neutral-500">
-              Download your local keys as a password-encrypted JSON file.
-            </p>
-            <div className="mt-3 flex gap-2">
+            <div className="text-sm font-medium text-neutral-900">Backup</div>
+            <div className="mt-2.5 flex gap-2">
               <input
                 type="password"
                 value={exportPass}
                 onChange={(e) => setExportPass(e.target.value)}
-                placeholder="Choose a backup passphrase"
+                placeholder="Passphrase"
                 className="flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
               />
               <button
                 onClick={handleExportKeystore}
                 className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
               >
-                Download JSON
+                Export
               </button>
             </div>
           </div>

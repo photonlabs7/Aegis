@@ -65,7 +65,7 @@ export default function App() {
     const items: HistoryEntry[] = [];
     if (payload.deployTxHash) {
       items.push({
-        label: "Account deployed",
+        label: "Account created",
         hash: payload.deployTxHash,
         explorerUrl: `https://stellar.expert/explorer/testnet/tx/${payload.deployTxHash}`,
         timestamp: new Date().toLocaleTimeString(),
@@ -115,14 +115,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Top Bar */}
       <header className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-5">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-5">
+          <div className="flex items-center gap-2.5">
             <span className="text-sm font-semibold tracking-tight text-neutral-900">Aegis</span>
             <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Stellar Testnet
+              Testnet
             </span>
           </div>
 
@@ -130,9 +129,7 @@ export default function App() {
             <button
               onClick={() => setTab("account")}
               className={
-                tab === "account"
-                  ? "text-neutral-900"
-                  : "text-neutral-500 hover:text-neutral-900"
+                tab === "account" ? "text-neutral-900" : "text-neutral-500 hover:text-neutral-900"
               }
             >
               Account
@@ -146,14 +143,12 @@ export default function App() {
                   : "text-neutral-500 hover:text-neutral-900 disabled:opacity-35"
               }
             >
-              Signers &amp; Policy
+              Security
             </button>
             <button
               onClick={() => setTab("verify")}
               className={
-                tab === "verify"
-                  ? "text-neutral-900"
-                  : "text-neutral-500 hover:text-neutral-900"
+                tab === "verify" ? "text-neutral-900" : "text-neutral-500 hover:text-neutral-900"
               }
             >
               Verify
@@ -162,16 +157,15 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-10">
+      <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10">
         {summary && tab !== "verify" && (
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-6">
             <div>
               <div className="flex items-center gap-2 text-xs text-neutral-500">
                 <span>Balance</span>
                 {summary.policy.qDayLocked && (
-                  <span className="rounded bg-neutral-900 px-1.5 py-0.5 font-mono text-[10px] text-white">
-                    Q-Day Locked
+                  <span className="rounded bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                    Locked
                   </span>
                 )}
                 {!sponsor && (
@@ -184,21 +178,25 @@ export default function App() {
                 {formatXlm(balance)}{" "}
                 <span className="text-base font-normal text-neutral-500">XLM</span>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-xs text-neutral-600">
-                <span>{shortAddr(summary.accountAddress, 10, 8)}</span>
+              <div className="mt-2 flex items-center gap-2 font-mono text-xs text-neutral-500">
+                <span>{shortAddr(summary.accountAddress, 8, 6)}</span>
                 <button
                   onClick={copyAddress}
-                  className="text-neutral-400 hover:text-neutral-900"
-                  title="Copy full address"
+                  className="hover:text-neutral-900"
+                  title="Copy address"
                 >
-                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
                 </button>
                 <a
                   href={`${TESTNET_EXPLORER_CONTRACT}${summary.accountAddress}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-neutral-400 hover:text-neutral-900"
-                  title="View on Stellar Expert"
+                  className="hover:text-neutral-900"
+                  title="View on explorer"
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
@@ -223,7 +221,7 @@ export default function App() {
                 }}
                 className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
               >
-                Switch account
+                Switch
               </button>
             </div>
           </div>
@@ -250,25 +248,22 @@ export default function App() {
             {history.length > 0 && (
               <section className="rounded-xl border border-neutral-200 bg-white">
                 <div className="border-b border-neutral-200 px-5 py-3 text-xs font-semibold text-neutral-900">
-                  Recent activity
+                  Activity
                 </div>
                 <div className="divide-y divide-neutral-100">
                   {history.map((h) => (
                     <div
                       key={h.hash}
-                      className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-xs"
+                      className="flex items-center justify-between gap-2 px-5 py-3 text-xs"
                     >
-                      <div>
-                        <span className="font-medium text-neutral-900">{h.label}</span>
-                        <span className="ml-2 text-neutral-400">{h.timestamp}</span>
-                      </div>
+                      <span className="text-neutral-800">{h.label}</span>
                       <a
                         href={h.explorerUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-neutral-600 hover:text-neutral-900"
+                        className="inline-flex items-center gap-1 font-mono text-neutral-500 hover:text-neutral-900"
                       >
-                        {shortAddr(h.hash, 8, 6)}
+                        {shortAddr(h.hash, 6, 4)}
                         <ArrowUpRight className="h-3.5 w-3.5" />
                       </a>
                     </div>
@@ -289,10 +284,9 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer */}
       <footer className="border-t border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-5 py-4 text-xs text-neutral-500">
-          <span>Aegis · Quantum-Safe Smart Account on Stellar</span>
+        <div className="mx-auto flex max-w-2xl items-center justify-between px-5 py-4 text-xs text-neutral-500">
+          <span>Aegis</span>
           <div className="flex gap-4 font-mono">
             <a
               href={DEPLOYMENT.explorer.pqFactory}
@@ -300,7 +294,7 @@ export default function App() {
               rel="noreferrer"
               className="hover:text-neutral-900"
             >
-              Factory {shortAddr(DEPLOYMENT.contracts.pqFactory, 5, 4)}
+              Factory
             </a>
             <a
               href={DEPLOYMENT.explorer.mlDsaVerifier}
@@ -308,7 +302,7 @@ export default function App() {
               rel="noreferrer"
               className="hover:text-neutral-900"
             >
-              Verifier {shortAddr(DEPLOYMENT.contracts.mlDsaVerifier, 5, 4)}
+              Verifier
             </a>
           </div>
         </div>

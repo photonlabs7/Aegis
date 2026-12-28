@@ -53,7 +53,7 @@ export function TransferPanel({
   }
 
   async function generateRecipient() {
-    setBusy("Funding recipient...");
+    setBusy("Creating address...");
     setError(null);
     try {
       const kp = Keypair.random();
@@ -69,7 +69,7 @@ export function TransferPanel({
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
     if (!sponsor) {
-      setError("This account is open in read-only mode.");
+      setError("Read-only mode.");
       return;
     }
     if (!recipient.trim()) {
@@ -77,7 +77,7 @@ export function TransferPanel({
       return;
     }
     if (selectedKeys.length === 0) {
-      setError("Select at least one signer.");
+      setError("Select a signing key.");
       return;
     }
 
@@ -85,7 +85,7 @@ export function TransferPanel({
     setLastTx(null);
     try {
       const stroops = parseXlmToStroops(amount);
-      setBusy("Signing & submitting...");
+      setBusy("Sending...");
       const tx = await client.transferToken({
         sponsor,
         accountAddress: summary.accountAddress,
@@ -94,10 +94,7 @@ export function TransferPanel({
         signers: selectedKeys,
       });
       setLastTx(tx);
-      onTxComplete(
-        tx,
-        `Sent ${amount} XLM (${selectedKeys.map((k) => SCHEME_SPECS[k.scheme].name).join(" + ")})`
-      );
+      onTxComplete(tx, `Sent ${amount} XLM`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -105,7 +102,6 @@ export function TransferPanel({
     }
   }
 
-  // Policy hint for currently selected signers
   const pqCount = selectedKeys.filter((k) => isPostQuantumScheme(k.scheme)).length;
   const classicalCount = selectedKeys.filter((k) => !isPostQuantumScheme(k.scheme)).length;
   const ownerWeight = selectedKeys
@@ -114,62 +110,56 @@ export function TransferPanel({
   const totalWeight = selectedKeys.reduce((a, b) => a + b.weight, 0);
 
   let statusText = "";
-  let willReject = false;
+  let warn = false;
   if (usableKeys.length === 0) {
-    statusText = "Read-only session";
+    statusText = "Read-only";
   } else if (selectedKeys.length === 0) {
-    statusText = "Select signers below";
-    willReject = true;
+    statusText = "Select a key";
+    warn = true;
   } else if (
     (summary.policy.qDayLocked || summary.policy.authMode === AuthMode.PurePQ) &&
     classicalCount > 0
   ) {
-    statusText = "Blocked: only post-quantum keys are allowed";
-    willReject = true;
+    statusText = "Classical keys disabled";
+    warn = true;
   } else if (
     summary.policy.authMode === AuthMode.HybridRequired &&
     (pqCount === 0 || classicalCount === 0)
   ) {
-    statusText = "Hybrid mode requires both an ML-DSA and a classical key";
-    willReject = true;
+    statusText = "Needs ML-DSA + classical key";
+    warn = true;
   } else if (ownerWeight >= summary.policy.adminThreshold) {
-    statusText = "Owner authorization · no spending cap";
+    statusText = "No limit";
   } else if (totalWeight >= summary.policy.transferThreshold && summary.policy.sessionTxLimit > 0n) {
-    statusText = `Daily session key · up to ${formatXlm(summary.policy.sessionTxLimit)} XLM/tx (${formatXlm(
-      summary.policy.sessionDailyLimit
-    )} XLM/24h)`;
+    statusText = `Max ${formatXlm(summary.policy.sessionTxLimit)} XLM`;
   } else {
-    statusText = "Insufficient signing weight for this transfer";
-    willReject = true;
+    statusText = "Not enough weight";
+    warn = true;
   }
 
   return (
     <form
       onSubmit={handleSend}
-      className="rounded-xl border border-neutral-200 bg-white p-5 space-y-5"
+      className="space-y-4 rounded-xl border border-neutral-200 bg-white p-5"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold text-neutral-900">Send XLM</h2>
-        <span
-          className={`text-xs ${
-            willReject ? "text-amber-700" : "text-neutral-500"
-          }`}
-        >
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold text-neutral-900">Send</h2>
+        <span className={`text-xs ${warn ? "text-amber-700" : "text-neutral-500"}`}>
           {statusText}
         </span>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div className="sm:col-span-2">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-medium text-neutral-700">Recipient</label>
+            <label className="text-xs font-medium text-neutral-700">To</label>
             <button
               type="button"
               disabled={!!busy}
               onClick={generateRecipient}
               className="text-xs text-neutral-500 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-900"
             >
-              Generate testnet address
+              Generate test address
             </button>
           </div>
           <input
@@ -193,14 +183,14 @@ export function TransferPanel({
       {usableKeys.length > 0 && (
         <div>
           <div className="text-xs font-medium text-neutral-700">Sign with</div>
-          <div className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200">
+          <div className="mt-1.5 divide-y divide-neutral-100 rounded-lg border border-neutral-200">
             {usableKeys.map((kp) => {
               const spec = SCHEME_SPECS[kp.scheme];
               const checked = selectedIds.includes(kp.keyIdHex);
               return (
                 <label
                   key={kp.keyIdHex}
-                  className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-xs hover:bg-neutral-50"
+                  className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-xs hover:bg-neutral-50"
                 >
                   <span className="flex items-center gap-2.5">
                     <input
@@ -210,13 +200,12 @@ export function TransferPanel({
                       className="h-3.5 w-3.5 accent-neutral-900"
                     />
                     <span className="font-medium text-neutral-900">{kp.label}</span>
-                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[11px] text-neutral-700">
+                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[11px] text-neutral-600">
                       {spec.name}
                     </span>
                   </span>
-                  <span className="font-mono text-[11px] text-neutral-500">
-                    {kp.role === SignerRole.Owner ? "Owner" : "Session"} · Weight {kp.weight} ·{" "}
-                    {spec.signatureBytes.toLocaleString()} B
+                  <span className="text-neutral-500">
+                    {kp.role === SignerRole.Owner ? "Owner" : "Daily"}
                   </span>
                 </label>
               );
@@ -226,50 +215,36 @@ export function TransferPanel({
       )}
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 font-mono text-xs text-red-700 break-all">
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 break-all">
           {error}
         </div>
       )}
 
-      <div className="flex items-center justify-end">
+      <div className="flex justify-end">
         <button
           type="submit"
           disabled={!!busy || !sponsor}
-          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
         >
-          {busy ?? "Sign & send"}
+          {busy ?? "Send"}
         </button>
       </div>
 
       {lastTx && (
-        <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-emerald-700">
-              Confirmed · Ledger #{lastTx.ledger}
-            </span>
-            <a
-              href={lastTx.explorerUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-mono text-neutral-700 hover:text-neutral-900"
-            >
-              {lastTx.hash.slice(0, 12)}…{lastTx.hash.slice(-6)}
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </a>
-          </div>
-          <div className="mt-2.5 space-y-1.5 border-t border-neutral-200 pt-2.5 font-mono text-[11px] text-neutral-600">
-            {lastTx.telemetry.map((t, i) => (
-              <div key={`${t.label}-${i}`} className="flex flex-wrap justify-between gap-2">
-                <span>
-                  {t.label} ({SCHEME_SPECS[t.scheme].name}) · signed in {t.signDurationMs} ms
-                </span>
-                <span>
-                  Key {t.publicKeyBytes.toLocaleString()} B (32 B on-chain) · Sig{" "}
-                  {t.signatureBytes.toLocaleString()} B
-                </span>
-              </div>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs">
+          <span className="font-medium text-emerald-700">
+            Confirmed ·{" "}
+            {lastTx.telemetry.map((t) => SCHEME_SPECS[t.scheme].name).join(" + ")}
+          </span>
+          <a
+            href={lastTx.explorerUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 font-mono text-neutral-600 hover:text-neutral-900"
+          >
+            {lastTx.hash.slice(0, 8)}…{lastTx.hash.slice(-4)}
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </a>
         </div>
       )}
     </form>
