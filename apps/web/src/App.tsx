@@ -8,6 +8,7 @@ import {
   TxResult,
 } from "@aegis/sdk";
 import { DEPLOYMENT, formatXlm, shortAddr } from "./lib/config";
+import { formatFriendlyError } from "./lib/errors";
 import { clearSession, loadSession, saveSession } from "./lib/session";
 import { VaultCreatedPayload, VaultSetup } from "./components/VaultSetup";
 import { TransferPanel } from "./components/TransferPanel";
@@ -28,7 +29,9 @@ export default function App() {
   const client = useMemo(() => new AegisClient(DEPLOYMENT.rpcUrl), []);
   const initialSession = useMemo(() => loadSession(), []);
 
-  const [tab, setTab] = useState<Tab>("account");
+  const [tab, setTab] = useState<Tab>(
+    initialSession && !initialSession.sponsor ? "security" : "account"
+  );
   const [accountAddress, setAccountAddress] = useState<string | null>(
     initialSession?.accountAddress ?? null
   );
@@ -38,12 +41,14 @@ export default function App() {
   const [summary, setSummary] = useState<AccountSummary | null>(null);
   const [balance, setBalance] = useState<bigint>(0n);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   const refreshAccount = useCallback(
     async (addr: string) => {
       setLoading(true);
+      setLoadError(null);
       try {
         const [s, bal] = await Promise.all([
           client.getAccountSummary(addr),
@@ -51,6 +56,21 @@ export default function App() {
         ]);
         setSummary(s);
         setBalance(bal);
+      } catch (err) {
+        setLoadError(
+          formatFriendlyError(
+            err,
+            "Could not load this Aegis contract account on Stellar Testnet."
+          )
+        );
+        // If we haven't loaded any summary yet, return to setup screen with error shown
+        setSummary((prev) => {
+          if (!prev) {
+            clearSession();
+            setAccountAddress(null);
+          }
+          return prev;
+        });
       } finally {
         setLoading(false);
       }
@@ -65,12 +85,14 @@ export default function App() {
   }, [accountAddress, refreshAccount]);
 
   useEffect(() => {
-    if (accountAddress) {
+    if (accountAddress && summary) {
       saveSession({ accountAddress, sponsor, keypairs, backedUp });
     }
-  }, [accountAddress, sponsor, keypairs, backedUp]);
+  }, [accountAddress, summary, sponsor, keypairs, backedUp]);
 
   function handleVaultReady(payload: VaultCreatedPayload) {
+    setLoadError(null);
+    setSummary(null);
     setAccountAddress(payload.accountAddress);
     setSponsor(payload.sponsor);
     setKeypairs(payload.keypairs);
@@ -97,6 +119,8 @@ export default function App() {
   }
 
   function handleInspectAddress(addr: string) {
+    setLoadError(null);
+    setSummary(null);
     setAccountAddress(addr);
     setSponsor(null);
     setKeypairs([]);
@@ -107,12 +131,14 @@ export default function App() {
 
   function handleSwitchAccount() {
     clearSession();
+    setLoadError(null);
     setAccountAddress(null);
     setSummary(null);
     setSponsor(null);
     setKeypairs([]);
     setBackedUp(true);
     setHistory([]);
+    setTab("account");
   }
 
   function handleTxComplete(tx: TxResult, label: string) {
@@ -137,12 +163,19 @@ export default function App() {
     setTimeout(() => setCopied(false), 1500);
   }
 
+  const isReadOnly = Boolean(summary && !sponsor);
+
   return (
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-5">
           <div className="flex items-center gap-2.5">
-            <span className="text-sm font-semibold tracking-tight text-neutral-900">Aegis</span>
+            <button
+              onClick={() => setTab(isReadOnly ? "security" : "account")}
+              className="text-sm font-semibold tracking-tight text-neutral-900 hover:opacity-75"
+            >
+              Aegis
+            </button>
             <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               Testnet
@@ -150,38 +183,100 @@ export default function App() {
           </div>
 
           <nav className="flex items-center gap-5 text-xs font-medium">
-            <button
-              onClick={() => setTab("account")}
-              className={
-                tab === "account" ? "text-neutral-900" : "text-neutral-500 hover:text-neutral-900"
-              }
-            >
-              Account
-            </button>
-            <button
-              disabled={!summary}
-              onClick={() => setTab("security")}
-              className={
-                tab === "security"
-                  ? "text-neutral-900"
-                  : "text-neutral-500 hover:text-neutral-900 disabled:opacity-35"
-              }
-            >
-              Security
-            </button>
-            <button
-              onClick={() => setTab("verify")}
-              className={
-                tab === "verify" ? "text-neutral-900" : "text-neutral-500 hover:text-neutral-900"
-              }
-            >
-              Verify
-            </button>
+            {!summary ? (
+              <>
+                <button
+                  onClick={() => setTab("account")}
+                  className={
+                    tab === "account"
+                      ? "text-neutral-900"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  }
+                >
+                  Account
+                </button>
+                <button
+                  onClick={() => setTab("verify")}
+                  className={
+                    tab === "verify"
+                      ? "text-neutral-900"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  }
+                >
+                  Verify
+                </button>
+              </>
+            ) : isReadOnly ? (
+              <>
+                <button
+                  onClick={() => setTab("security")}
+                  className={
+                    tab !== "verify"
+                      ? "text-neutral-900"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  }
+                >
+                  Overview
+                </button>
+                <button
+                  onClick={() => setTab("verify")}
+                  className={
+                    tab === "verify"
+                      ? "text-neutral-900"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  }
+                >
+                  Verify
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => setTab("account")}
+                  className={
+                    tab === "account"
+                      ? "text-neutral-900"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  }
+                >
+                  Account
+                </button>
+                <button
+                  onClick={() => setTab("security")}
+                  className={
+                    tab === "security"
+                      ? "text-neutral-900"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  }
+                >
+                  Security
+                </button>
+                <button
+                  onClick={() => setTab("verify")}
+                  className={
+                    tab === "verify"
+                      ? "text-neutral-900"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  }
+                >
+                  Verify
+                </button>
+              </>
+            )}
           </nav>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10">
+        {loadError && (
+          <div
+            role="alert"
+            className="mb-6 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+          >
+            {loadError}
+          </div>
+        )}
+
         {summary && tab !== "verify" && (
           <>
             <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-6">
@@ -193,7 +288,7 @@ export default function App() {
                       Locked
                     </span>
                   )}
-                  {!sponsor && (
+                  {isReadOnly && (
                     <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] text-neutral-700">
                       Read-only
                     </span>
@@ -261,6 +356,10 @@ export default function App() {
 
         {tab === "verify" ? (
           <VerifierPlayground client={client} />
+        ) : loading && accountAddress && !summary ? (
+          <div className="rounded-xl border border-neutral-200 bg-white px-5 py-10 text-center text-xs text-neutral-500">
+            Loading account from Stellar Testnet…
+          </div>
         ) : !summary ? (
           <VaultSetup
             client={client}

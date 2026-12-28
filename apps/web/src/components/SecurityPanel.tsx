@@ -37,6 +37,7 @@ export function SecurityPanel({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [exportPass, setExportPass] = useState("");
   const [nowSecs, setNowSecs] = useState(() => Math.floor(Date.now() / 1000));
 
@@ -73,6 +74,7 @@ export function SecurityPanel({
   async function handleQDayLock() {
     if (!sponsor) return;
     setError(null);
+    setNotice(null);
     setBusy("Locking...");
     try {
       const tx = await client.activateQDayLock({
@@ -80,6 +82,7 @@ export function SecurityPanel({
         accountAddress: summary.accountAddress,
         signers: getActiveAdminSigners(),
       });
+      setNotice("Q-Day Lock enabled. Classical keys are now permanently disabled.");
       onTxComplete(tx, "Enabled Q-Day Lock");
     } catch (err) {
       setError(formatFriendlyError(err, "Action failed. Please try again."));
@@ -91,14 +94,15 @@ export function SecurityPanel({
   async function handleRotateToMlDsa87() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Upgrading...");
+    setNotice(null);
+    setBusy("Rotating...");
     try {
       const adminSigners = getActiveAdminSigners();
       const oldPqOwner = adminSigners.find((k) => isPostQuantumScheme(k.scheme));
       if (!oldPqOwner) throw new Error("No active ML-DSA owner key.");
 
       const newOwner = generateAegisKeypair(SignerScheme.MlDsa87, {
-        label: `owner-87`,
+        label: `owner-87-${Math.floor(Date.now() / 1000) % 1000}`,
         role: SignerRole.Owner,
         weight: oldPqOwner.weight,
       });
@@ -111,7 +115,8 @@ export function SecurityPanel({
         signers: adminSigners,
       });
       onAddLocalKeypair(newOwner);
-      onTxComplete(tx, "Upgraded owner to ML-DSA-87");
+      setNotice(`Owner key rotated to ${newOwner.label} (ML-DSA-87). Export a new backup.`);
+      onTxComplete(tx, "Rotated owner to ML-DSA-87");
     } catch (err) {
       setError(formatFriendlyError(err, "Action failed. Please try again."));
     } finally {
@@ -122,12 +127,13 @@ export function SecurityPanel({
   async function handleInitiateRecovery() {
     if (!sponsor) return;
     setError(null);
+    setNotice(null);
     setBusy("Starting recovery...");
     try {
       const guardians = getActiveGuardians();
       if (guardians.length === 0) throw new Error("No guardian keys available.");
       const newOwner = generateAegisKeypair(SignerScheme.MlDsa87, {
-        label: "recovered-87",
+        label: `recovered-87-${Math.floor(Date.now() / 1000) % 1000}`,
         role: SignerRole.Owner,
         weight: summary.policy.adminThreshold,
       });
@@ -141,6 +147,7 @@ export function SecurityPanel({
         guardians,
       });
       onAddLocalKeypair(newOwner);
+      setNotice("Recovery started. Wait for the countdown, or cancel as owner.");
       onTxComplete(tx, "Started recovery");
     } catch (err) {
       setError(formatFriendlyError(err, "Action failed. Please try again."));
@@ -152,6 +159,7 @@ export function SecurityPanel({
   async function handleCancelRecovery() {
     if (!sponsor) return;
     setError(null);
+    setNotice(null);
     setBusy("Cancelling...");
     try {
       const tx = await client.cancelRecovery({
@@ -159,6 +167,7 @@ export function SecurityPanel({
         accountAddress: summary.accountAddress,
         signers: getActiveAdminSigners(),
       });
+      setNotice("Pending recovery cancelled.");
       onTxComplete(tx, "Cancelled recovery");
     } catch (err) {
       setError(formatFriendlyError(err, "Action failed. Please try again."));
@@ -170,12 +179,14 @@ export function SecurityPanel({
   async function handleExecuteRecovery() {
     if (!sponsor) return;
     setError(null);
+    setNotice(null);
     setBusy("Completing...");
     try {
       const tx = await client.executeRecovery({
         sponsor,
         accountAddress: summary.accountAddress,
       });
+      setNotice("Recovery completed. Your new ML-DSA-87 owner key is now active.");
       onTxComplete(tx, "Completed recovery");
     } catch (err) {
       setError(formatFriendlyError(err, "Action failed. Please try again."));
@@ -184,22 +195,35 @@ export function SecurityPanel({
     }
   }
 
-  async function handleExportKeystore() {
+  async function handleExportKeystore(e?: React.FormEvent) {
+    e?.preventDefault();
     if (!exportPass.trim()) {
       setError("Enter a passphrase first.");
       return;
     }
     setError(null);
-    const store = await encryptKeystore(keypairs, exportPass, summary.accountAddress);
-    const blob = new Blob([JSON.stringify(store, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `aegis-${summary.accountAddress.slice(0, 8)}.aegis.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onBackedUp?.();
+    setNotice(null);
+    try {
+      const store = await encryptKeystore(keypairs, exportPass, summary.accountAddress);
+      const blob = new Blob([JSON.stringify(store, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `aegis-${summary.accountAddress.slice(0, 8)}.aegis.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setExportPass("");
+      setNotice("Encrypted backup downloaded.");
+      onBackedUp?.();
+    } catch (err) {
+      setError(formatFriendlyError(err, "Could not export backup."));
+    }
   }
+
+  const activePqOwner = summary.signers.find(
+    (s) => s.active && s.role === SignerRole.Owner && isPostQuantumScheme(s.scheme)
+  );
+  const alreadyMlDsa87 = activePqOwner?.scheme === SignerScheme.MlDsa87;
 
   const dailyLimit = summary.policy.sessionDailyLimit;
   const spent = summary.spending.spentInWindow;
@@ -211,8 +235,17 @@ export function SecurityPanel({
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+        >
           {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
+          {notice}
         </div>
       )}
 
@@ -225,7 +258,11 @@ export function SecurityPanel({
               onClick={handleRotateToMlDsa87}
               className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
             >
-              {busy === "Upgrading..." ? busy : "Upgrade to ML-DSA-87"}
+              {busy === "Rotating..."
+                ? busy
+                : alreadyMlDsa87
+                ? "Rotate ML-DSA-87 key"
+                : "Upgrade to ML-DSA-87"}
             </button>
           )}
         </div>
@@ -299,18 +336,28 @@ export function SecurityPanel({
           <div className="flex items-baseline justify-between text-xs">
             <span className="font-medium text-neutral-900">Daily limit</span>
             <span className="font-mono tabular-nums text-neutral-600">
-              {formatXlm(spent)} / {formatXlm(dailyLimit)} XLM
+              {dailyLimit > 0n
+                ? `${formatXlm(spent)} / ${formatXlm(dailyLimit)} XLM`
+                : "Disabled"}
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
-            <div
-              className="h-full rounded-full bg-neutral-900 transition-all"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-          <div className="mt-1.5 text-[11px] text-neutral-500">
-            Max {formatXlm(summary.policy.sessionTxLimit)} XLM per transfer
-          </div>
+          {dailyLimit > 0n ? (
+            <>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
+                <div
+                  className="h-full rounded-full bg-neutral-900 transition-all"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 text-[11px] text-neutral-500">
+                Max {formatXlm(summary.policy.sessionTxLimit)} XLM per transfer
+              </div>
+            </>
+          ) : (
+            <div className="mt-1 text-xs text-neutral-500">
+              Owner key required for all transfers.
+            </div>
+          )}
         </div>
 
         <div className="p-5">
@@ -318,8 +365,9 @@ export function SecurityPanel({
             <div>
               <div className="text-sm font-medium text-neutral-900">Recovery</div>
               <p className="mt-0.5 text-xs text-neutral-500">
-                {summary.policy.guardianThreshold} guardians ·{" "}
-                {summary.policy.recoveryDelaySecs.toString()}s delay
+                {summary.policy.guardianThreshold > 0
+                  ? `${summary.policy.guardianThreshold} guardians · ${summary.policy.recoveryDelaySecs.toString()}s delay`
+                  : "Not configured on this account."}
               </p>
             </div>
             {!pending && sponsor && summary.policy.guardianThreshold > 0 && (
@@ -366,7 +414,7 @@ export function SecurityPanel({
         </div>
 
         {keypairs.length > 0 && (
-          <div className="p-5">
+          <form onSubmit={handleExportKeystore} className="p-5">
             <div className="text-sm font-medium text-neutral-900">Backup</div>
             <div className="mt-2.5 flex gap-2">
               <input
@@ -377,13 +425,13 @@ export function SecurityPanel({
                 className="flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
               />
               <button
-                onClick={handleExportKeystore}
+                type="submit"
                 className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
               >
                 Export
               </button>
             </div>
-          </div>
+          </form>
         )}
       </section>
     </div>

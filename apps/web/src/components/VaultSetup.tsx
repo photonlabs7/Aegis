@@ -258,6 +258,10 @@ export function VaultSetup({
       let sourceKp = classicKeypair;
       if (!sourceKp && classicSecret.trim()) {
         sourceKp = Keypair.fromSecret(classicSecret.trim());
+        if (classicInput.trim() && sourceKp.publicKey() !== classicInput.trim()) {
+          setError("That secret key does not match the G... address you checked.");
+          return;
+        }
       }
       if (!sourceKp) {
         setError("Create a test G-account or enter a Testnet secret key (S...) to migrate funds.");
@@ -556,24 +560,54 @@ export function VaultSetup({
       )}
 
       {mode === "inspect" && (
-        <div className="rounded-xl border border-neutral-200 bg-white p-5">
-          <label className="block text-xs font-medium text-neutral-700">Account address</label>
-          <div className="mt-2 flex gap-2">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const val = inspectInput.trim();
+            if (val.startsWith("C") && val.length === 56) {
+              setError(null);
+              onInspectAddress(val);
+            } else if (val.startsWith("G") && val.length === 56) {
+              setClassicInput(val);
+              setClassicKeypair(null);
+              setMode("migrate");
+              handleScanClassic(val);
+            } else {
+              setError("Enter a valid 56-character Stellar C... or G... address.");
+            }
+          }}
+          className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5"
+        >
+          <label className="block text-xs font-medium text-neutral-700">
+            Account address (C... or G...)
+          </label>
+          <div className="flex gap-2">
             <input
               value={inspectInput}
-              onChange={(e) => setInspectInput(e.target.value)}
-              placeholder="C..."
+              onChange={(e) => {
+                setInspectInput(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="C... or G..."
               className="flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
             />
             <button
-              disabled={!inspectInput.trim().startsWith("C")}
-              onClick={() => onInspectAddress(inspectInput.trim())}
+              type="submit"
+              disabled={!inspectInput.trim()}
               className="rounded-lg bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
             >
               Open
             </button>
           </div>
-        </div>
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+            >
+              {error}
+            </div>
+          )}
+        </form>
       )}
 
       {mode === "restore" && (
