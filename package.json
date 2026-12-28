@@ -1,0 +1,21 @@
+{
+  "name": "aegis-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:contracts": "stellar contract build",
+    "test:contracts": "cargo test",
+    "build:sdk": "pnpm --filter @aegis/sdk build",
+    "test:sdk": "pnpm --filter @aegis/sdk test",
+    "dev": "pnpm --filter @aegis/web dev",
+    "build:web": "pnpm --filter @aegis/web build",
+    "deploy:testnet": "bash scripts/deploy-testnet.sh",
+    "verify:testnet": "pnpm exec tsx scripts/verify-testnet.ts",
+    "verify:all": "cargo test && pnpm test:sdk && pnpm build:web"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

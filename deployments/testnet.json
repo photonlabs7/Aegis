@@ -1,0 +1,73 @@
+{
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "deployedAt": "2026-12-28T10:10:32Z",
+  "deployer": "GDTVZGOR3LCHBRLAL4AAN5DG4I4GS5KTUOD434LVYEN2DLF2IH6WKCQQ",
+  "contracts": {
+    "mlDsaVerifier": "CARFUFDMCU22AHOERPMTRCFMYK7WJ4CJRVKPCKLWWEZGNM27IAZYYDU2",
+    "pqFactory": "CCM3XFBOK6LHSCKVG656XKJBPRBIPOTTN52V7I6K7DZ3NDYILOPLKDXA",
+    "pqAccountWasmHash": "e7dd9cc11206a15b4fd9d92c1e784a9025faa59746b5f222b2d688d46b2b7245"
+  },
+  "explorer": {
+    "mlDsaVerifier": "https://stellar.expert/explorer/testnet/contract/CARFUFDMCU22AHOERPMTRCFMYK7WJ4CJRVKPCKLWWEZGNM27IAZYYDU2",
+    "pqFactory": "https://stellar.expert/explorer/testnet/contract/CCM3XFBOK6LHSCKVG656XKJBPRBIPOTTN52V7I6K7DZ3NDYILOPLKDXA"
+  },
+  "verifiedAt": "2026-12-28T10:13:23.569Z",
+  "demoAccount": {
+    "address": "CCVRL6DEYCJKKE464VKPQY3BNLEO3UB6VC3D7UZYU6VSXEHXAR6IOYEW",
+    "explorerUrl": "https://stellar.expert/explorer/testnet/contract/CCVRL6DEYCJKKE464VKPQY3BNLEO3UB6VC3D7UZYU6VSXEHXAR6IOYEW",
+    "finalBalanceXlm": 330
+  },
+  "verificationTransactions": {
+    "deployAccount": {
+      "hash": "a051900815c1d92c562cd1bce14dcb2c1c68f40b2b37a77ccb5c7ce35c9a149c",
+      "ledger": 6485811,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/a051900815c1d92c562cd1bce14dcb2c1c68f40b2b37a77ccb5c7ce35c9a149c"
+    },
+    "fundAccount": {
+      "hash": "504959d613f74c580688679c2149b61872e415bdfc01b3907d4ded63e18baa53",
+      "ledger": 6485812,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/504959d613f74c580688679c2149b61872e415bdfc01b3907d4ded63e18baa53"
+    },
+    "hybridTransfer": {
+      "hash": "81b8ac086a37f697f7e1542e5b273193ad7a143d9ebe959d118b62364cebde16",
+      "ledger": 6485814,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/81b8ac086a37f697f7e1542e5b273193ad7a143d9ebe959d118b62364cebde16"
+    },
+    "activateQDayLock": {
+      "hash": "e015097803a4b0bc521578525725cb36d0cb12deab502cc8dd6cb96969f764f2",
+      "ledger": 6485816,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/e015097803a4b0bc521578525725cb36d0cb12deab502cc8dd6cb96969f764f2"
+    },
+    "sessionMlDsa44Transfer": {
+      "hash": "d1bf7f74db75e66fbbc0d65a5c226da4bdd91edc01b5a422799cdddf04e771ec",
+      "ledger": 6485818,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/d1bf7f74db75e66fbbc0d65a5c226da4bdd91edc01b5a422799cdddf04e771ec"
+    },
+    "rotateToMlDsa87": {
+      "hash": "c4c8d0786d49672c68dc507286bd85201964575088ac6a923ae77dafcfd7d9b4",
+      "ledger": 6485820,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/c4c8d0786d49672c68dc507286bd85201964575088ac6a923ae77dafcfd7d9b4"
+    },
+    "mlDsa87Transfer": {
+      "hash": "6d7d3186d0d3adc29c334c0c1c68a99fe07f1ca9469cacabfe8b1f5adaa04240",
+      "ledger": 6485821,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/6d7d3186d0d3adc29c334c0c1c68a99fe07f1ca9469cacabfe8b1f5adaa04240"
+    },
+    "initiateRecovery": {
+      "hash": "9e0e6182693702750f0849ed19ac80409373d7f87568ba964c1960b8a43ebd70",
+      "ledger": 6485823,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9e0e6182693702750f0849ed19ac80409373d7f87568ba964c1960b8a43ebd70"
+    },
+    "executeRecovery": {
+      "hash": "77d78cc808db8e387b8e07783980661223b0ec6cab4b436e6bd77678c8c3abb9",
+      "ledger": 6485827,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/77d78cc808db8e387b8e07783980661223b0ec6cab4b436e6bd77678c8c3abb9"
+    },
+    "postRecoveryTransfer": {
+      "hash": "7620084f0a9840f77dc865dca6cb9549f046a4066647d759876b5f38fa880a11",
+      "ledger": 6485828,
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/7620084f0a9840f77dc865dca6cb9549f046a4066647d759876b5f38fa880a11"
+    }
+  }
+}

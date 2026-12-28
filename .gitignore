@@ -1,0 +1,26 @@
+# Rust / Soroban
+/target
+**/target
+**/test_snapshots
+Cargo.lock.bak
+
+# Node / pnpm
+node_modules
+**/node_modules
+dist
+**/dist
+*.tsbuildinfo
+.turbo
+.vite
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+*.secret.json
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
