@@ -4,6 +4,7 @@ import {
   AegisClient,
   AegisKeypair,
   AuthMode,
+  ClassicAccountExposure,
   EncryptedKeystore,
   Keypair,
   SignerRole,
@@ -11,9 +12,10 @@ import {
   createTestnetSponsor,
   decryptKeystore,
   generateAegisKeypair,
+  inspectClassicAccount,
   keypairToSignerConfig,
 } from "@aegis/sdk";
-import { DEPLOYMENT } from "../lib/config";
+import { DEPLOYMENT, parseXlmToStroops } from "../lib/config";
 import { formatFriendlyError } from "../lib/errors";
 
 type PresetId = "hybrid_vault" | "pure_pq_65" | "locked_87";
@@ -26,21 +28,21 @@ const PRESETS: Array<{
 }> = [
   {
     id: "hybrid_vault",
-    title: "Hybrid + Recovery",
+    title: "Balanced Protection",
     tag: "ML-DSA-65 + Ed25519",
-    desc: "Post-quantum and classical keys, 50 XLM daily key, and 2-of-2 guardian recovery.",
+    desc: "Post-quantum and classical keys, 50 XLM daily spending key, and guardian recovery.",
   },
   {
     id: "pure_pq_65",
-    title: "Post-Quantum",
+    title: "Post-Quantum Standard",
     tag: "ML-DSA-65",
-    desc: "ML-DSA-65 owner key with a 50 XLM daily spending key.",
+    desc: "Post-quantum owner key with a 50 XLM daily spending key.",
   },
   {
     id: "locked_87",
     title: "Cold Vault",
     tag: "ML-DSA-87 · Locked",
-    desc: "ML-DSA-87 only. Classical keys permanently disabled.",
+    desc: "Maximum ML-DSA-87 security. Classical keys permanently disabled.",
   },
 ];
 
@@ -50,6 +52,104 @@ export interface VaultCreatedPayload {
   keypairs: AegisKeypair[];
   deployTxHash: string;
   fundTxHash: string;
+  fundLabel?: string;
+  backedUp?: boolean;
+}
+
+function buildPresetConfig(preset: PresetId): {
+  keypairs: AegisKeypair[];
+  policy: AccountPolicy;
+} {
+  const XLM = 10_000_000n;
+  if (preset === "hybrid_vault") {
+    return {
+      keypairs: [
+        generateAegisKeypair(SignerScheme.MlDsa65, {
+          label: "main-quantum",
+          role: SignerRole.Owner,
+          weight: 2,
+        }),
+        generateAegisKeypair(SignerScheme.Ed25519, {
+          label: "backup-classic",
+          role: SignerRole.Owner,
+          weight: 1,
+        }),
+        generateAegisKeypair(SignerScheme.MlDsa44, {
+          label: "daily-spending",
+          role: SignerRole.Session,
+          weight: 1,
+        }),
+        generateAegisKeypair(SignerScheme.MlDsa65, {
+          label: "guardian-1",
+          role: SignerRole.Guardian,
+          weight: 1,
+        }),
+        generateAegisKeypair(SignerScheme.MlDsa87, {
+          label: "guardian-2",
+          role: SignerRole.Guardian,
+          weight: 1,
+        }),
+      ],
+      policy: {
+        adminThreshold: 2,
+        transferThreshold: 1,
+        authMode: AuthMode.HybridRequired,
+        qDayLocked: false,
+        sessionTxLimit: 50n * XLM,
+        sessionDailyLimit: 100n * XLM,
+        allowedTokens: [],
+        guardianThreshold: 2,
+        recoveryDelaySecs: 15n,
+      },
+    };
+  }
+  if (preset === "pure_pq_65") {
+    return {
+      keypairs: [
+        generateAegisKeypair(SignerScheme.MlDsa65, {
+          label: "main-quantum",
+          role: SignerRole.Owner,
+          weight: 2,
+        }),
+        generateAegisKeypair(SignerScheme.MlDsa44, {
+          label: "daily-spending",
+          role: SignerRole.Session,
+          weight: 1,
+        }),
+      ],
+      policy: {
+        adminThreshold: 2,
+        transferThreshold: 1,
+        authMode: AuthMode.PurePQ,
+        qDayLocked: false,
+        sessionTxLimit: 50n * XLM,
+        sessionDailyLimit: 150n * XLM,
+        allowedTokens: [],
+        guardianThreshold: 0,
+        recoveryDelaySecs: 3600n,
+      },
+    };
+  }
+  return {
+    keypairs: [
+      generateAegisKeypair(SignerScheme.MlDsa87, {
+        label: "cold-vault",
+        role: SignerRole.Owner,
+        weight: 2,
+      }),
+    ],
+    policy: {
+      adminThreshold: 2,
+      transferThreshold: 2,
+      authMode: AuthMode.PurePQ,
+      qDayLocked: true,
+      sessionTxLimit: 0n,
+      sessionDailyLimit: 0n,
+      allowedTokens: [],
+      guardianThreshold: 0,
+      recoveryDelaySecs: 3600n,
+    },
+  };
 }
 
 export function VaultSetup({
@@ -64,106 +164,30 @@ export function VaultSetup({
   const [preset, setPreset] = useState<PresetId>("hybrid_vault");
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<"create" | "inspect" | "restore">("create");
+  const [mode, setMode] = useState<"create" | "migrate" | "inspect" | "restore">("create");
+
+  // Inspect state
   const [inspectInput, setInspectInput] = useState(DEPLOYMENT.demoAccount?.address ?? "");
+
+  // Restore state
   const [importPass, setImportPass] = useState("");
   const [pendingStore, setPendingStore] = useState<EncryptedKeystore | null>(null);
+
+  // Migrate legacy G... account state
+  const [classicInput, setClassicInput] = useState("");
+  const [classicKeypair, setClassicKeypair] = useState<Keypair | null>(null);
+  const [classicSecret, setClassicSecret] = useState("");
+  const [exposure, setExposure] = useState<ClassicAccountExposure | null>(null);
+  const [migrateAmount, setMigrateAmount] = useState("500");
 
   async function handleDeploy() {
     setError(null);
     try {
       setBusyStep("Creating account...");
       const sponsor = await createTestnetSponsor();
-
-      let keypairs: AegisKeypair[] = [];
-      let policy: AccountPolicy;
-      const XLM = 10_000_000n;
-
-      if (preset === "hybrid_vault") {
-        keypairs = [
-          generateAegisKeypair(SignerScheme.MlDsa65, {
-            label: "primary-65",
-            role: SignerRole.Owner,
-            weight: 2,
-          }),
-          generateAegisKeypair(SignerScheme.Ed25519, {
-            label: "classic-ed25519",
-            role: SignerRole.Owner,
-            weight: 1,
-          }),
-          generateAegisKeypair(SignerScheme.MlDsa44, {
-            label: "daily-44",
-            role: SignerRole.Session,
-            weight: 1,
-          }),
-          generateAegisKeypair(SignerScheme.MlDsa65, {
-            label: "guardian-1",
-            role: SignerRole.Guardian,
-            weight: 1,
-          }),
-          generateAegisKeypair(SignerScheme.MlDsa87, {
-            label: "guardian-2",
-            role: SignerRole.Guardian,
-            weight: 1,
-          }),
-        ];
-        policy = {
-          adminThreshold: 2,
-          transferThreshold: 1,
-          authMode: AuthMode.HybridRequired,
-          qDayLocked: false,
-          sessionTxLimit: 50n * XLM,
-          sessionDailyLimit: 100n * XLM,
-          allowedTokens: [],
-          guardianThreshold: 2,
-          recoveryDelaySecs: 15n,
-        };
-      } else if (preset === "pure_pq_65") {
-        keypairs = [
-          generateAegisKeypair(SignerScheme.MlDsa65, {
-            label: "owner-65",
-            role: SignerRole.Owner,
-            weight: 2,
-          }),
-          generateAegisKeypair(SignerScheme.MlDsa44, {
-            label: "daily-44",
-            role: SignerRole.Session,
-            weight: 1,
-          }),
-        ];
-        policy = {
-          adminThreshold: 2,
-          transferThreshold: 1,
-          authMode: AuthMode.PurePQ,
-          qDayLocked: false,
-          sessionTxLimit: 50n * XLM,
-          sessionDailyLimit: 150n * XLM,
-          allowedTokens: [],
-          guardianThreshold: 0,
-          recoveryDelaySecs: 3600n,
-        };
-      } else {
-        keypairs = [
-          generateAegisKeypair(SignerScheme.MlDsa87, {
-            label: "cold-87",
-            role: SignerRole.Owner,
-            weight: 2,
-          }),
-        ];
-        policy = {
-          adminThreshold: 2,
-          transferThreshold: 2,
-          authMode: AuthMode.PurePQ,
-          qDayLocked: true,
-          sessionTxLimit: 0n,
-          sessionDailyLimit: 0n,
-          allowedTokens: [],
-          guardianThreshold: 0,
-          recoveryDelaySecs: 3600n,
-        };
-      }
-
+      const { keypairs, policy } = buildPresetConfig(preset);
       const salt = crypto.getRandomValues(new Uint8Array(32));
+
       const { accountAddress, tx: deployTx } = await client.deployAccount({
         factoryId: DEPLOYMENT.contracts.pqFactory,
         sponsor,
@@ -176,7 +200,7 @@ export function VaultSetup({
       const fundTx = await client.fundAccountXlm({
         sponsor,
         accountAddress,
-        amountStroops: 500n * XLM,
+        amountStroops: 500n * 10_000_000n,
       });
 
       onVaultReady({
@@ -188,6 +212,88 @@ export function VaultSetup({
       });
     } catch (err) {
       setError(formatFriendlyError(err, "Failed to create account. Please try again."));
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function handleScanClassic(addrOverride?: string) {
+    const target = (addrOverride ?? classicInput).trim();
+    if (!target.startsWith("G") || target.length !== 56) {
+      setError("Enter a valid classic Stellar G... address.");
+      return;
+    }
+    setError(null);
+    setBusyStep("Checking account...");
+    try {
+      const info = await inspectClassicAccount(target);
+      setExposure(info);
+    } catch (err) {
+      setError(formatFriendlyError(err, "Could not look up that address on Testnet."));
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function handleCreateTestClassic() {
+    setError(null);
+    setBusyStep("Creating funded test G-account...");
+    try {
+      const kp = await createTestnetSponsor();
+      setClassicKeypair(kp);
+      setClassicInput(kp.publicKey());
+      setClassicSecret("");
+      const info = await inspectClassicAccount(kp.publicKey());
+      setExposure(info);
+    } catch (err) {
+      setError(formatFriendlyError(err, "Could not create a test classic account."));
+    } finally {
+      setBusyStep(null);
+    }
+  }
+
+  async function handleMigrate() {
+    setError(null);
+    try {
+      let sourceKp = classicKeypair;
+      if (!sourceKp && classicSecret.trim()) {
+        sourceKp = Keypair.fromSecret(classicSecret.trim());
+      }
+      if (!sourceKp) {
+        setError("Create a test G-account or enter a Testnet secret key (S...) to migrate funds.");
+        return;
+      }
+
+      const stroops = parseXlmToStroops(migrateAmount);
+      const { keypairs, policy } = buildPresetConfig(preset);
+      const salt = crypto.getRandomValues(new Uint8Array(32));
+
+      setBusyStep("Deploying quantum-safe account...");
+      const { accountAddress, tx: deployTx } = await client.deployAccount({
+        factoryId: DEPLOYMENT.contracts.pqFactory,
+        sponsor: sourceKp,
+        salt,
+        initialSigners: keypairs.map((k) => keypairToSignerConfig(k)),
+        policy,
+      });
+
+      setBusyStep(`Migrating ${migrateAmount} XLM...`);
+      const moveTx = await client.fundAccountXlm({
+        sponsor: sourceKp,
+        accountAddress,
+        amountStroops: stroops,
+      });
+
+      onVaultReady({
+        accountAddress,
+        sponsor: sourceKp,
+        keypairs,
+        deployTxHash: deployTx.hash,
+        fundTxHash: moveTx.hash,
+        fundLabel: `Migrated ${migrateAmount} XLM from ${sourceKp.publicKey().slice(0, 6)}…`,
+      });
+    } catch (err) {
+      setError(formatFriendlyError(err, "Migration failed. Check the secret key and amount."));
     } finally {
       setBusyStep(null);
     }
@@ -220,6 +326,7 @@ export function VaultSetup({
         keypairs,
         deployTxHash: "",
         fundTxHash: "",
+        backedUp: true,
       });
     } catch (err) {
       setError(formatFriendlyError(err, "Wrong passphrase or invalid backup file."));
@@ -243,6 +350,7 @@ export function VaultSetup({
         {(
           [
             ["create", "Create"],
+            ["migrate", "Migrate"],
             ["inspect", "Inspect"],
             ["restore", "Restore"],
           ] as const
@@ -297,7 +405,10 @@ export function VaultSetup({
           </div>
 
           {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+            >
               {error}
             </div>
           )}
@@ -311,6 +422,136 @@ export function VaultSetup({
               {busyStep ?? "Create account"}
             </button>
           </div>
+        </div>
+      )}
+
+      {mode === "migrate" && (
+        <div className="space-y-4">
+          <div className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-medium text-neutral-700">
+                Classic Stellar account (G...)
+              </label>
+              <button
+                type="button"
+                disabled={!!busyStep}
+                onClick={handleCreateTestClassic}
+                className="text-xs text-neutral-500 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-900"
+              >
+                Use a funded test G-account
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={classicInput}
+                onChange={(e) => {
+                  setClassicInput(e.target.value);
+                  setClassicKeypair(null);
+                  setExposure(null);
+                }}
+                placeholder="G..."
+                className="flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!!busyStep || !classicInput.trim().startsWith("G")}
+                onClick={() => handleScanClassic()}
+                className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
+              >
+                Check
+              </button>
+            </div>
+
+            {exposure && (
+              <div className="space-y-3 border-t border-neutral-100 pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-neutral-900">
+                    Balance: <span className="font-mono">{exposure.balanceXlm} XLM</span>
+                  </span>
+                  <span
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      exposure.quantumRisk === "exposed"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-neutral-100 text-neutral-600"
+                    }`}
+                  >
+                    {exposure.quantumRisk === "exposed"
+                      ? "Ed25519 key exposed"
+                      : "Not funded"}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-neutral-600">{exposure.summary}</p>
+
+                {exposure.exists && (
+                  <div className="space-y-3 border-t border-neutral-100 pt-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-neutral-700">
+                          Amount to migrate (XLM)
+                        </label>
+                        <input
+                          value={migrateAmount}
+                          onChange={(e) => setMigrateAmount(e.target.value)}
+                          className="mt-1.5 w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-neutral-700">
+                          New account level
+                        </label>
+                        <select
+                          value={preset}
+                          onChange={(e) => setPreset(e.target.value as PresetId)}
+                          className="mt-1.5 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
+                        >
+                          {PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.title} ({p.tag})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {!classicKeypair && (
+                      <div>
+                        <label className="block text-xs font-medium text-neutral-700">
+                          Testnet secret key (S...) to sign transfer
+                        </label>
+                        <input
+                          type="password"
+                          value={classicSecret}
+                          onChange={(e) => setClassicSecret(e.target.value)}
+                          placeholder="S... (Testnet only, never leaves browser)"
+                          className="mt-1.5 w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={!!busyStep}
+                        onClick={handleMigrate}
+                        className="rounded-lg bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
+                      >
+                        {busyStep ?? `Migrate ${migrateAmount} XLM to Aegis`}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+            >
+              {error}
+            </div>
+          )}
         </div>
       )}
 

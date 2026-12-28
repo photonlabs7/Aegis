@@ -106,9 +106,10 @@ pnpm dev
 ```
 Open `http://localhost:5173` to:
 - Deploy a fresh quantum-safe `C...` account on Stellar Testnet in 1 click (auto-funded with 500 XLM)
-- Sign real Testnet XLM transfers in-browser with ML-DSA-44/65/87 or Hybrid (ML-DSA + Ed25519) and inspect signature sizes, domain separation context, and timing
-- Activate irreversible **Q-Day Lock**, atomically rotate keys to **ML-DSA-87**, test **Timelocked PQ Guardian Recovery**, and export an AES-256-GCM encrypted keystore
-- Use the **CAP-0087 Playground** tab to sign arbitrary messages in-browser and verify (or 1-bit tamper) them live against the deployed Protocol 30 verifier contract
+- **Migrate from a classic `G...` account:** Scan any classic Stellar Testnet `G...` address for Ed25519 quantum exposure and migrate XLM directly into a new Aegis ML-DSA smart account
+- Send real Testnet XLM with automatic key selection (or manual key overrides to test policy rejections)
+- Activate irreversible **Q-Day Lock**, atomically rotate keys to **ML-DSA-87**, test **Timelocked PQ Guardian Recovery**, and export/restore an AES-256-GCM encrypted keystore
+- Use the **Verify** tab to sign arbitrary messages in-browser and verify (or 1-bit tamper) them live against the deployed Protocol 30 verifier contract
 
 ### 5. Rebuild & Redeploy Contracts (Optional)
 ```bash

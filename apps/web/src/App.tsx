@@ -8,6 +8,7 @@ import {
   TxResult,
 } from "@aegis/sdk";
 import { DEPLOYMENT, formatXlm, shortAddr } from "./lib/config";
+import { clearSession, loadSession, saveSession } from "./lib/session";
 import { VaultCreatedPayload, VaultSetup } from "./components/VaultSetup";
 import { TransferPanel } from "./components/TransferPanel";
 import { SecurityPanel } from "./components/SecurityPanel";
@@ -25,10 +26,15 @@ interface HistoryEntry {
 
 export default function App() {
   const client = useMemo(() => new AegisClient(DEPLOYMENT.rpcUrl), []);
+  const initialSession = useMemo(() => loadSession(), []);
+
   const [tab, setTab] = useState<Tab>("account");
-  const [accountAddress, setAccountAddress] = useState<string | null>(null);
-  const [sponsor, setSponsor] = useState<Keypair | null>(null);
-  const [keypairs, setKeypairs] = useState<AegisKeypair[]>([]);
+  const [accountAddress, setAccountAddress] = useState<string | null>(
+    initialSession?.accountAddress ?? null
+  );
+  const [sponsor, setSponsor] = useState<Keypair | null>(initialSession?.sponsor ?? null);
+  const [keypairs, setKeypairs] = useState<AegisKeypair[]>(initialSession?.keypairs ?? []);
+  const [backedUp, setBackedUp] = useState<boolean>(initialSession?.backedUp ?? true);
   const [summary, setSummary] = useState<AccountSummary | null>(null);
   const [balance, setBalance] = useState<bigint>(0n);
   const [loading, setLoading] = useState(false);
@@ -58,10 +64,17 @@ export default function App() {
     }
   }, [accountAddress, refreshAccount]);
 
+  useEffect(() => {
+    if (accountAddress) {
+      saveSession({ accountAddress, sponsor, keypairs, backedUp });
+    }
+  }, [accountAddress, sponsor, keypairs, backedUp]);
+
   function handleVaultReady(payload: VaultCreatedPayload) {
     setAccountAddress(payload.accountAddress);
     setSponsor(payload.sponsor);
     setKeypairs(payload.keypairs);
+    setBackedUp(Boolean(payload.backedUp));
     const items: HistoryEntry[] = [];
     if (payload.deployTxHash) {
       items.push({
@@ -73,7 +86,7 @@ export default function App() {
     }
     if (payload.fundTxHash) {
       items.push({
-        label: "Funded 500 XLM",
+        label: payload.fundLabel ?? "Funded 500 XLM",
         hash: payload.fundTxHash,
         explorerUrl: `https://stellar.expert/explorer/testnet/tx/${payload.fundTxHash}`,
         timestamp: new Date().toLocaleTimeString(),
@@ -87,8 +100,19 @@ export default function App() {
     setAccountAddress(addr);
     setSponsor(null);
     setKeypairs([]);
+    setBackedUp(true);
     setHistory([]);
     setTab("account");
+  }
+
+  function handleSwitchAccount() {
+    clearSession();
+    setAccountAddress(null);
+    setSummary(null);
+    setSponsor(null);
+    setKeypairs([]);
+    setBackedUp(true);
+    setHistory([]);
   }
 
   function handleTxComplete(tx: TxResult, label: string) {
@@ -159,72 +183,80 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10">
         {summary && tab !== "verify" && (
-          <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-6">
-            <div>
-              <div className="flex items-center gap-2 text-xs text-neutral-500">
-                <span>Balance</span>
-                {summary.policy.qDayLocked && (
-                  <span className="rounded bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                    Locked
-                  </span>
-                )}
-                {!sponsor && (
-                  <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] text-neutral-700">
-                    Read-only
-                  </span>
-                )}
-              </div>
-              <div className="mt-1 font-mono text-3xl font-semibold tabular-nums tracking-tight text-neutral-900">
-                {formatXlm(balance)}{" "}
-                <span className="text-base font-normal text-neutral-500">XLM</span>
-              </div>
-              <div className="mt-2 flex items-center gap-2 font-mono text-xs text-neutral-500">
-                <span>{shortAddr(summary.accountAddress, 8, 6)}</span>
-                <button
-                  onClick={copyAddress}
-                  className="hover:text-neutral-900"
-                  title="Copy address"
-                >
-                  {copied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
+          <>
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-6">
+              <div>
+                <div className="flex items-center gap-2 text-xs text-neutral-500">
+                  <span>Balance</span>
+                  {summary.policy.qDayLocked && (
+                    <span className="rounded bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                      Locked
+                    </span>
                   )}
-                </button>
-                <a
-                  href={`${TESTNET_EXPLORER_CONTRACT}${summary.accountAddress}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-neutral-900"
-                  title="View on explorer"
+                  {!sponsor && (
+                    <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] text-neutral-700">
+                      Read-only
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 font-mono text-3xl font-semibold tabular-nums tracking-tight text-neutral-900">
+                  {formatXlm(balance)}{" "}
+                  <span className="text-base font-normal text-neutral-500">XLM</span>
+                </div>
+                <div className="mt-2 flex items-center gap-2 font-mono text-xs text-neutral-500">
+                  <span>{shortAddr(summary.accountAddress, 8, 6)}</span>
+                  <button
+                    onClick={copyAddress}
+                    className="hover:text-neutral-900"
+                    title="Copy address"
+                  >
+                    {copied ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <a
+                    href={`${TESTNET_EXPLORER_CONTRACT}${summary.accountAddress}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-neutral-900"
+                    title="View on explorer"
+                  >
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => accountAddress && refreshAccount(accountAddress)}
+                  className="rounded-lg border border-neutral-300 bg-white p-2 text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
+                  title="Refresh"
                 >
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </a>
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                </button>
+                <button
+                  onClick={handleSwitchAccount}
+                  className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                >
+                  Switch
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => accountAddress && refreshAccount(accountAddress)}
-                className="rounded-lg border border-neutral-300 bg-white p-2 text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
-                title="Refresh"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              </button>
-              <button
-                onClick={() => {
-                  setAccountAddress(null);
-                  setSummary(null);
-                  setSponsor(null);
-                  setKeypairs([]);
-                  setHistory([]);
-                }}
-                className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
-              >
-                Switch
-              </button>
-            </div>
-          </div>
+            {!backedUp && keypairs.length > 0 && (
+              <div className="mb-6 flex items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white px-4 py-2.5 text-xs text-neutral-600">
+                <span>Export a backup under Security to keep your keys across sessions.</span>
+                <button
+                  onClick={() => setTab("security")}
+                  className="shrink-0 font-medium text-neutral-900 underline decoration-neutral-300 underline-offset-2"
+                >
+                  Backup
+                </button>
+              </div>
+            )}
+          </>
         )}
 
         {tab === "verify" ? (
@@ -278,7 +310,11 @@ export default function App() {
             summary={summary}
             sponsor={sponsor}
             keypairs={keypairs}
-            onAddLocalKeypair={(kp) => setKeypairs((prev) => [...prev, kp])}
+            onAddLocalKeypair={(kp) => {
+              setKeypairs((prev) => [...prev, kp]);
+              setBackedUp(false);
+            }}
+            onBackedUp={() => setBackedUp(true)}
             onTxComplete={handleTxComplete}
           />
         )}

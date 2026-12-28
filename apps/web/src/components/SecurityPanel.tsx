@@ -24,6 +24,7 @@ export function SecurityPanel({
   sponsor,
   keypairs,
   onAddLocalKeypair,
+  onBackedUp,
   onTxComplete,
 }: {
   client: AegisClient;
@@ -31,6 +32,7 @@ export function SecurityPanel({
   sponsor: Keypair | null;
   keypairs: AegisKeypair[];
   onAddLocalKeypair: (kp: AegisKeypair) => void;
+  onBackedUp?: () => void;
   onTxComplete: (tx: TxResult, label: string) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -196,6 +198,7 @@ export function SecurityPanel({
     a.download = `aegis-${summary.accountAddress.slice(0, 8)}.aegis.json`;
     a.click();
     URL.revokeObjectURL(url);
+    onBackedUp?.();
   }
 
   const dailyLimit = summary.policy.sessionDailyLimit;

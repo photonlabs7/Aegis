@@ -37,10 +37,66 @@ import {
 } from "./types.js";
 
 export const TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
+export const TESTNET_HORIZON_URL = "https://horizon-testnet.stellar.org";
 export const TESTNET_FRIENDBOT_URL = "https://friendbot.stellar.org";
 export const TESTNET_PASSPHRASE = Networks.TESTNET;
 export const TESTNET_EXPLORER_TX = "https://stellar.expert/explorer/testnet/tx/";
 export const TESTNET_EXPLORER_CONTRACT = "https://stellar.expert/explorer/testnet/contract/";
+
+export interface ClassicAccountExposure {
+  address: string;
+  exists: boolean;
+  balanceXlm: string;
+  signerCount: number;
+  allSignersEd25519: boolean;
+  sequence: string;
+  quantumRisk: "exposed" | "not_funded";
+  summary: string;
+}
+
+/**
+ * Inspect any classic Stellar G... account on Testnet Horizon to assess
+ * its post-quantum exposure (Ed25519 public key embedded in address).
+ */
+export async function inspectClassicAccount(
+  address: string,
+  horizonUrl = TESTNET_HORIZON_URL
+): Promise<ClassicAccountExposure> {
+  const res = await fetch(`${horizonUrl}/accounts/${encodeURIComponent(address)}`);
+  if (res.status === 404) {
+    return {
+      address,
+      exists: false,
+      balanceXlm: "0",
+      signerCount: 0,
+      allSignersEd25519: true,
+      sequence: "0",
+      quantumRisk: "not_funded",
+      summary: "Account is not funded on Stellar Testnet yet.",
+    };
+  }
+  if (!res.ok) {
+    throw new Error(`Horizon lookup failed (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    sequence: string;
+    balances: Array<{ asset_type: string; balance: string }>;
+    signers: Array<{ type: string; key: string; weight: number }>;
+  };
+  const nativeBal = data.balances.find((b) => b.asset_type === "native")?.balance ?? "0";
+  const allEd25519 = data.signers.every((s) => s.type === "ed25519_public_key");
+  return {
+    address,
+    exists: true,
+    balanceXlm: Number(nativeBal).toLocaleString(undefined, { maximumFractionDigits: 4 }),
+    signerCount: data.signers.length,
+    allSignersEd25519: allEd25519,
+    sequence: data.sequence,
+    quantumRisk: "exposed",
+    summary:
+      "Classic G-addresses encode the raw Ed25519 public key directly on-chain, making them vulnerable to future quantum key recovery. Migrating funds to an Aegis ML-DSA contract account removes Ed25519 exposure.",
+  };
+}
 
 export function getNativeXlmSacAddress(networkPassphrase: string = TESTNET_PASSPHRASE): string {
   return Asset.native().contractId(networkPassphrase);
