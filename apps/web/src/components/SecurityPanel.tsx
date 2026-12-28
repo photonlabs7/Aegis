@@ -16,15 +16,6 @@ import {
   keypairToSignerConfig,
 } from "@aegis/sdk";
 import { formatXlm } from "../lib/config";
-import {
-  AlertTriangle,
-  Download,
-  Lock,
-  RefreshCw,
-  ShieldCheck,
-  ShieldOff,
-  Timer,
-} from "lucide-react";
 
 export function SecurityPanel({
   client,
@@ -79,15 +70,14 @@ export function SecurityPanel({
   async function handleQDayLock() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Activating irreversible Q-Day Lock on Stellar Testnet...");
+    setBusy("Activating Q-Day Lock...");
     try {
-      const signers = getActiveAdminSigners();
       const tx = await client.activateQDayLock({
         sponsor,
         accountAddress: summary.accountAddress,
-        signers,
+        signers: getActiveAdminSigners(),
       });
-      onTxComplete(tx, "Activated Q-Day Lock (PurePQ)");
+      onTxComplete(tx, "Activated Q-Day Lock");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -98,14 +88,14 @@ export function SecurityPanel({
   async function handleRotateToMlDsa87() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Generating ML-DSA-87 (NIST Level 5) key & rotating atomically on-chain...");
+    setBusy("Rotating owner to ML-DSA-87...");
     try {
       const adminSigners = getActiveAdminSigners();
       const oldPqOwner = adminSigners.find((k) => isPostQuantumScheme(k.scheme));
-      if (!oldPqOwner) throw new Error("No active ML-DSA owner key available to rotate.");
+      if (!oldPqOwner) throw new Error("No active ML-DSA owner key available.");
 
       const newOwner = generateAegisKeypair(SignerScheme.MlDsa87, {
-        label: `rotated-mldsa87-${Math.floor(Date.now() / 1000) % 1000}`,
+        label: `owner-87-${Math.floor(Date.now() / 1000) % 1000}`,
         role: SignerRole.Owner,
         weight: oldPqOwner.weight,
       });
@@ -118,7 +108,7 @@ export function SecurityPanel({
         signers: adminSigners,
       });
       onAddLocalKeypair(newOwner);
-      onTxComplete(tx, `Atomic Rotation → ${newOwner.label} (ML-DSA-87)`);
+      onTxComplete(tx, `Rotated owner → ${newOwner.label} (ML-DSA-87)`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -129,14 +119,12 @@ export function SecurityPanel({
   async function handleInitiateRecovery() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Signing recovery digest with ML-DSA Guardians & initiating timelock...");
+    setBusy("Initiating guardian recovery...");
     try {
       const guardians = getActiveGuardians();
-      if (guardians.length === 0) {
-        throw new Error("No local PQ guardian keys configured on this vault.");
-      }
+      if (guardians.length === 0) throw new Error("No guardian keys available locally.");
       const newOwner = generateAegisKeypair(SignerScheme.MlDsa87, {
-        label: `recovered-mldsa87-${Math.floor(Date.now() / 1000) % 1000}`,
+        label: `recovered-87-${Math.floor(Date.now() / 1000) % 1000}`,
         role: SignerRole.Owner,
         weight: summary.policy.adminThreshold,
       });
@@ -150,7 +138,7 @@ export function SecurityPanel({
         guardians,
       });
       onAddLocalKeypair(newOwner);
-      onTxComplete(tx, `Guardian Recovery Initiated → ${newOwner.label}`);
+      onTxComplete(tx, `Recovery initiated → ${newOwner.label}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -161,14 +149,14 @@ export function SecurityPanel({
   async function handleCancelRecovery() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Owner cancelling pending recovery...");
+    setBusy("Cancelling recovery...");
     try {
       const tx = await client.cancelRecovery({
         sponsor,
         accountAddress: summary.accountAddress,
         signers: getActiveAdminSigners(),
       });
-      onTxComplete(tx, "Cancelled Pending Recovery");
+      onTxComplete(tx, "Cancelled recovery");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -179,13 +167,13 @@ export function SecurityPanel({
   async function handleExecuteRecovery() {
     if (!sponsor) return;
     setError(null);
-    setBusy("Executing timelocked recovery on Stellar Testnet...");
+    setBusy("Executing recovery...");
     try {
       const tx = await client.executeRecovery({
         sponsor,
         accountAddress: summary.accountAddress,
       });
-      onTxComplete(tx, "Executed Guardian Recovery (New ML-DSA-87 Owner Active)");
+      onTxComplete(tx, "Executed recovery");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -195,7 +183,7 @@ export function SecurityPanel({
 
   async function handleExportKeystore() {
     if (!exportPass.trim()) {
-      setError("Enter a passphrase to encrypt your AES-256-GCM keystore.");
+      setError("Enter a passphrase before exporting.");
       return;
     }
     setError(null);
@@ -211,8 +199,7 @@ export function SecurityPanel({
 
   const dailyLimit = summary.policy.sessionDailyLimit;
   const spent = summary.spending.spentInWindow;
-  const pct =
-    dailyLimit > 0n ? Math.min(100, Number((spent * 100n) / dailyLimit)) : 0;
+  const pct = dailyLimit > 0n ? Math.min(100, Number((spent * 100n) / dailyLimit)) : 0;
 
   const pending = summary.pendingRecovery;
   const remainingSecs = pending ? Math.max(0, Number(pending.executableAfter) - nowSecs) : 0;
@@ -220,82 +207,72 @@ export function SecurityPanel({
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200">
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
           {error}
         </div>
       )}
 
-      {/* Signers Table */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Signers */}
+      <section className="rounded-xl border border-neutral-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-5 py-4">
           <div>
-            <h3 className="text-lg font-semibold text-white">
-              Hash-Committed Signers ({summary.signers.length})
-            </h3>
-            <p className="text-xs text-slate-400">
-              Only 32-byte SHA-256 commitments live on-chain — saving up to 98.8% Soroban instance
-              storage per ML-DSA key.
+            <h2 className="text-sm font-semibold text-neutral-900">
+              Signers ({summary.signers.length})
+            </h2>
+            <p className="text-xs text-neutral-500">
+              Stored on-chain as 32-byte SHA-256 commitments.
             </p>
           </div>
           {sponsor && (
             <button
               disabled={!!busy}
               onClick={handleRotateToMlDsa87}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+              className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Atomic Rotate Owner → ML-DSA-87
+              {busy?.startsWith("Rotating") ? busy : "Rotate owner → ML-DSA-87"}
             </button>
           )}
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-800 text-slate-400">
+            <thead className="border-b border-neutral-100 bg-neutral-50/70 text-neutral-500">
               <tr>
-                <th className="py-2 pr-4">Label</th>
-                <th className="py-2 pr-4">Algorithm</th>
-                <th className="py-2 pr-4">Role</th>
-                <th className="py-2 pr-4">Weight</th>
-                <th className="py-2 pr-4">32B On-Chain Key ID</th>
-                <th className="py-2">Status</th>
+                <th className="px-5 py-2.5 font-medium">Label</th>
+                <th className="px-3 py-2.5 font-medium">Scheme</th>
+                <th className="px-3 py-2.5 font-medium">Role</th>
+                <th className="px-3 py-2.5 font-medium">Weight</th>
+                <th className="px-3 py-2.5 font-medium">Key commitment</th>
+                <th className="px-5 py-2.5 text-right font-medium">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-neutral-100">
               {summary.signers.map((s) => {
                 const spec = SCHEME_SPECS[s.scheme];
                 const hex = bytesToHex(s.keyId);
                 return (
-                  <tr key={hex} className={!s.active ? "opacity-45" : ""}>
-                    <td className="py-2.5 pr-4 font-medium text-white">{s.label}</td>
-                    <td className="py-2.5 pr-4">
-                      <span
-                        className={`rounded px-2 py-0.5 font-mono text-[11px] ${
-                          spec.isPostQuantum
-                            ? "bg-emerald-500/15 text-emerald-300"
-                            : "bg-amber-500/15 text-amber-300"
-                        }`}
-                      >
-                        {spec.name}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-4 text-slate-300">
+                  <tr key={hex} className={!s.active ? "text-neutral-400" : ""}>
+                    <td className="px-5 py-3 font-medium text-neutral-900">{s.label}</td>
+                    <td className="px-3 py-3 font-mono text-[11px]">{spec.name}</td>
+                    <td className="px-3 py-3 text-neutral-600">
                       {s.role === SignerRole.Owner
                         ? "Owner"
                         : s.role === SignerRole.Session
                         ? "Session"
                         : "Guardian"}
                     </td>
-                    <td className="py-2.5 pr-4 font-mono text-slate-200">{s.weight}</td>
-                    <td className="py-2.5 pr-4 font-mono text-slate-400">
-                      {hex.slice(0, 14)}...{hex.slice(-8)}
+                    <td className="px-3 py-3 font-mono tabular-nums">{s.weight}</td>
+                    <td className="px-3 py-3 font-mono text-[11px] text-neutral-500">
+                      {hex.slice(0, 10)}…{hex.slice(-6)}
                     </td>
-                    <td className="py-2.5">
-                      {s.active ? (
-                        <span className="text-emerald-400">Active</span>
-                      ) : (
-                        <span className="text-rose-400">Deactivated</span>
-                      )}
+                    <td className="px-5 py-3 text-right">
+                      <span
+                        className={
+                          s.active ? "text-emerald-700" : "text-neutral-400 line-through"
+                        }
+                      >
+                        {s.active ? "Active" : "Disabled"}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -303,158 +280,138 @@ export function SecurityPanel({
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      {/* Policy, Q-Day Lock, & Spending Limits */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">Q-Day Lock &amp; Auth Mode</h3>
-            {summary.policy.qDayLocked ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300">
-                <Lock className="h-3.5 w-3.5" />
-                Q-DAY LOCKED (PurePQ)
-              </span>
-            ) : (
-              <span className="rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-300">
-                {summary.policy.authMode === AuthMode.HybridRequired
-                  ? "Hybrid (PQ + Classical)"
-                  : summary.policy.authMode === AuthMode.PurePQ
-                  ? "PurePQ (Unlocked)"
-                  : "Flexible"}
-              </span>
-            )}
+      {/* Policy & Limits */}
+      <section className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <div className="max-w-md">
+            <div className="text-sm font-semibold text-neutral-900">Authentication mode</div>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              {summary.policy.qDayLocked
+                ? "Q-Day Lock is permanently active. Only ML-DSA signatures are accepted."
+                : summary.policy.authMode === AuthMode.HybridRequired
+                ? "Hybrid mode requires both an ML-DSA and a classical signature. Activate Q-Day Lock to permanently disable classical keys."
+                : "PurePQ mode accepts only ML-DSA signatures."}
+            </p>
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-slate-400">
-            Activating <strong>Q-Day Lock</strong> permanently disables all classical curves
-            (Ed25519 / secp256r1) and locks this smart account into strict NIST FIPS 204 ML-DSA
-            verification forever.
-          </p>
-
-          {!summary.policy.qDayLocked && sponsor && (
+          {summary.policy.qDayLocked ? (
+            <span className="rounded-md bg-neutral-900 px-2.5 py-1 font-mono text-xs text-white">
+              PurePQ · Locked
+            </span>
+          ) : sponsor ? (
             <button
               disabled={!!busy}
               onClick={handleQDayLock}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"
+              className="rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
             >
-              <AlertTriangle className="h-4 w-4 text-rose-400" />
-              {busy ? busy : "Activate Irreversible Q-Day Lock"}
+              {busy?.startsWith("Activating") ? busy : "Activate Q-Day Lock"}
             </button>
+          ) : (
+            <span className="font-mono text-xs text-neutral-600">
+              {summary.policy.authMode === AuthMode.HybridRequired ? "Hybrid" : "PurePQ"}
+            </span>
           )}
+        </div>
 
-          <div className="mt-6 border-t border-slate-800 pt-4">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Rolling 24h Session Spending Window</span>
-              <span className="font-mono text-cyan-300">
-                {formatXlm(spent)} / {formatXlm(dailyLimit)} XLM
-              </span>
-            </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500 transition-all"
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-            <div className="mt-2 flex justify-between text-[11px] text-slate-500">
-              <span>Per-Tx Cap: {formatXlm(summary.policy.sessionTxLimit)} XLM</span>
-              <span>
-                Admin Quorum: {summary.policy.adminThreshold} · Session Quorum:{" "}
-                {summary.policy.transferThreshold}
-              </span>
-            </div>
+        <div className="p-5">
+          <div className="flex items-baseline justify-between text-xs">
+            <span className="font-medium text-neutral-900">24h session spending limit</span>
+            <span className="font-mono tabular-nums text-neutral-600">
+              {formatXlm(spent)} / {formatXlm(dailyLimit)} XLM
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
+            <div
+              className="h-full rounded-full bg-neutral-900 transition-all"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-neutral-500">
+            <span>Per-tx cap: {formatXlm(summary.policy.sessionTxLimit)} XLM</span>
+            <span>
+              Admin weight: {summary.policy.adminThreshold} · Transfer weight:{" "}
+              {summary.policy.transferThreshold}
+            </span>
           </div>
         </div>
 
-        {/* Timelocked PQ Guardian Recovery */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">
-              Timelocked PQ Guardian Recovery
-            </h3>
-            <span className="font-mono text-xs text-slate-400">
-              Quorum: {summary.policy.guardianThreshold} · Delay:{" "}
-              {summary.policy.recoveryDelaySecs.toString()}s
-            </span>
+        <div className="p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <div className="text-sm font-semibold text-neutral-900">Guardian recovery</div>
+              <p className="mt-0.5 text-xs text-neutral-500">
+                Quorum {summary.policy.guardianThreshold} · Timelock{" "}
+                {summary.policy.recoveryDelaySecs.toString()}s
+              </p>
+            </div>
+            {!pending && sponsor && summary.policy.guardianThreshold > 0 && (
+              <button
+                disabled={!!busy}
+                onClick={handleInitiateRecovery}
+                className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
+              >
+                {busy?.startsWith("Initiating") ? busy : "Initiate recovery"}
+              </button>
+            )}
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-slate-400">
-            ML-DSA guardians can initiate key recovery to a fresh ML-DSA-87 owner key. The owner
-            retains a cancellation window during the timelock.
-          </p>
 
-          {pending ? (
-            <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
-              <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <Timer className="h-4 w-4" />
-                  Recovery Pending (Nonce #{pending.nonce.toString()})
+          {pending && (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-neutral-900">
+                  Pending → {pending.newOwnerLabel} ({SCHEME_SPECS[pending.newOwnerScheme].name})
                 </span>
-                <span className="font-mono">
-                  {remainingSecs > 0 ? `${remainingSecs}s left` : "Ready to execute"}
+                <span className="font-mono tabular-nums text-amber-800">
+                  {remainingSecs > 0 ? `${remainingSecs}s remaining` : "Ready to execute"}
                 </span>
-              </div>
-              <div className="mt-2 font-mono text-[11px] text-slate-300">
-                Target: {pending.newOwnerLabel} ({SCHEME_SPECS[pending.newOwnerScheme].name})
               </div>
               {sponsor && (
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-3 flex gap-2">
                   <button
                     disabled={!!busy || remainingSecs > 0}
                     onClick={handleExecuteRecovery}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-40"
+                    className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                   >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Execute Recovery
+                    Execute recovery
                   </button>
                   <button
                     disabled={!!busy}
                     onClick={handleCancelRecovery}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 disabled:opacity-40"
+                    className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
                   >
-                    <ShieldOff className="h-3.5 w-3.5" />
-                    Owner Cancel
+                    Cancel as owner
                   </button>
                 </div>
               )}
             </div>
-          ) : (
-            sponsor &&
-            summary.policy.guardianThreshold > 0 && (
-              <button
-                disabled={!!busy}
-                onClick={handleInitiateRecovery}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-40"
-              >
-                <Timer className="h-4 w-4" />
-                {busy ? busy : "Simulate Lost Owner: Initiate PQ Guardian Recovery"}
-              </button>
-            )
-          )}
-
-          {keypairs.length > 0 && (
-            <div className="mt-5 border-t border-slate-800 pt-4">
-              <div className="text-xs font-medium text-slate-300">
-                Export AES-256-GCM Encrypted Keystore
-              </div>
-              <div className="mt-2 flex gap-2">
-                <input
-                  type="password"
-                  value={exportPass}
-                  onChange={(e) => setExportPass(e.target.value)}
-                  placeholder="Backup passphrase"
-                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-                />
-                <button
-                  onClick={handleExportKeystore}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white hover:border-cyan-500/60"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Export
-                </button>
-              </div>
-            </div>
           )}
         </div>
-      </div>
+
+        {keypairs.length > 0 && (
+          <div className="p-5">
+            <div className="text-sm font-semibold text-neutral-900">Encrypted backup</div>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              Export local ML-DSA keys encrypted with PBKDF2-SHA256 + AES-256-GCM.
+            </p>
+            <div className="mt-3 flex gap-2">
+              <input
+                type="password"
+                value={exportPass}
+                onChange={(e) => setExportPass(e.target.value)}
+                placeholder="Choose a backup passphrase"
+                className="flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
+              />
+              <button
+                onClick={handleExportKeystore}
+                className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+              >
+                Download JSON
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

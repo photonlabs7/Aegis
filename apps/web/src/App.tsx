@@ -12,35 +12,27 @@ import { VaultCreatedPayload, VaultSetup } from "./components/VaultSetup";
 import { TransferPanel } from "./components/TransferPanel";
 import { SecurityPanel } from "./components/SecurityPanel";
 import { VerifierPlayground } from "./components/VerifierPlayground";
-import {
-  Activity,
-  Cpu,
-  ExternalLink,
-  RefreshCw,
-  Shield,
-  ShieldCheck,
-  Wallet,
-} from "lucide-react";
+import { ArrowUpRight, Check, Copy, RefreshCw } from "lucide-react";
 
-type Tab = "vault" | "security" | "playground";
+type Tab = "account" | "security" | "verify";
 
 interface HistoryEntry {
   label: string;
   hash: string;
-  ledger: number;
   explorerUrl: string;
   timestamp: string;
 }
 
 export default function App() {
   const client = useMemo(() => new AegisClient(DEPLOYMENT.rpcUrl), []);
-  const [tab, setTab] = useState<Tab>("vault");
+  const [tab, setTab] = useState<Tab>("account");
   const [accountAddress, setAccountAddress] = useState<string | null>(null);
   const [sponsor, setSponsor] = useState<Keypair | null>(null);
   const [keypairs, setKeypairs] = useState<AegisKeypair[]>([]);
   const [summary, setSummary] = useState<AccountSummary | null>(null);
   const [balance, setBalance] = useState<bigint>(0n);
   const [loading, setLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   const refreshAccount = useCallback(
@@ -73,24 +65,22 @@ export default function App() {
     const items: HistoryEntry[] = [];
     if (payload.deployTxHash) {
       items.push({
-        label: "Deployed Deterministic Aegis C-Account",
+        label: "Account deployed",
         hash: payload.deployTxHash,
-        ledger: 0,
         explorerUrl: `https://stellar.expert/explorer/testnet/tx/${payload.deployTxHash}`,
         timestamp: new Date().toLocaleTimeString(),
       });
     }
     if (payload.fundTxHash) {
       items.push({
-        label: "Funded 500 XLM via Native SAC",
+        label: "Funded 500 XLM",
         hash: payload.fundTxHash,
-        ledger: 0,
         explorerUrl: `https://stellar.expert/explorer/testnet/tx/${payload.fundTxHash}`,
         timestamp: new Date().toLocaleTimeString(),
       });
     }
     setHistory(items);
-    setTab("vault");
+    setTab("account");
   }
 
   function handleInspectAddress(addr: string) {
@@ -98,7 +88,7 @@ export default function App() {
     setSponsor(null);
     setKeypairs([]);
     setHistory([]);
-    setTab("vault");
+    setTab("account");
   }
 
   function handleTxComplete(tx: TxResult, label: string) {
@@ -106,7 +96,6 @@ export default function App() {
       {
         label,
         hash: tx.hash,
-        ledger: tx.ledger,
         explorerUrl: tx.explorerUrl,
         timestamp: new Date().toLocaleTimeString(),
       },
@@ -117,131 +106,130 @@ export default function App() {
     }
   }
 
+  function copyAddress() {
+    if (!summary) return;
+    navigator.clipboard.writeText(summary.accountAddress);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
   return (
-    <div className="min-h-screen pb-16">
-      {/* Header */}
-      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-[#070B14]/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-4">
+    <div className="min-h-screen flex flex-col">
+      {/* Top Bar */}
+      <header className="border-b border-neutral-200 bg-white">
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 shadow-lg shadow-cyan-500/20">
-              <Shield className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-lg font-bold tracking-tight text-white">AEGIS</span>
-                <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
-                  PROTOCOL 30 · CAP-0087
-                </span>
-              </div>
-              <div className="text-xs text-slate-400">
-                NIST FIPS 204 Quantum-Safe Smart Account on Stellar Testnet
-              </div>
-            </div>
+            <span className="text-sm font-semibold tracking-tight text-neutral-900">Aegis</span>
+            <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Testnet · Protocol 30
+            </span>
           </div>
 
-          <nav className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 p-1">
+          <nav className="flex items-center gap-5 text-xs font-medium">
             <button
-              onClick={() => setTab("vault")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                tab === "vault"
-                  ? "bg-cyan-500 text-slate-950"
-                  : "text-slate-300 hover:text-white"
-              }`}
+              onClick={() => setTab("account")}
+              className={
+                tab === "account"
+                  ? "text-neutral-900"
+                  : "text-neutral-500 hover:text-neutral-900"
+              }
             >
-              <Wallet className="h-3.5 w-3.5" />
-              Smart Account
+              Account
             </button>
             <button
               disabled={!summary}
               onClick={() => setTab("security")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition disabled:opacity-35 ${
+              className={
                 tab === "security"
-                  ? "bg-cyan-500 text-slate-950"
-                  : "text-slate-300 hover:text-white"
-              }`}
+                  ? "text-neutral-900"
+                  : "text-neutral-500 hover:text-neutral-900 disabled:opacity-35"
+              }
             >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Policy &amp; Recovery
+              Signers &amp; Policy
             </button>
             <button
-              onClick={() => setTab("playground")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                tab === "playground"
-                  ? "bg-cyan-500 text-slate-950"
-                  : "text-slate-300 hover:text-white"
-              }`}
+              onClick={() => setTab("verify")}
+              className={
+                tab === "verify"
+                  ? "text-neutral-900"
+                  : "text-neutral-500 hover:text-neutral-900"
+              }
             >
-              <Cpu className="h-3.5 w-3.5" />
-              CAP-0087 Playground
+              Verify
             </button>
           </nav>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 pt-8">
-        {/* Live Account Banner */}
-        {summary && (
-          <div className="mb-6 rounded-2xl border border-cyan-500/30 bg-gradient-to-r from-slate-900/90 via-slate-900/80 to-cyan-950/30 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                  <span>Active Quantum-Safe Contract Account</span>
-                  {summary.policy.qDayLocked && (
-                    <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                      Q-DAY LOCKED
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <code className="text-sm font-semibold text-cyan-300 sm:text-base">
-                    {summary.accountAddress}
-                  </code>
-                  <a
-                    href={`${TESTNET_EXPLORER_CONTRACT}${summary.accountAddress}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-slate-400 hover:text-cyan-300"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                  </a>
-                </div>
-                <div className="mt-1 font-mono text-[11px] text-slate-500">
-                  Domain Context: <span className="text-slate-300">{summary.domainContext}</span>
-                </div>
+      {/* Main Content */}
+      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-10">
+        {summary && tab !== "verify" && (
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-6">
+            <div>
+              <div className="flex items-center gap-2 text-xs text-neutral-500">
+                <span>Balance</span>
+                {summary.policy.qDayLocked && (
+                  <span className="rounded bg-neutral-900 px-1.5 py-0.5 font-mono text-[10px] text-white">
+                    Q-Day Locked
+                  </span>
+                )}
+                {!sponsor && (
+                  <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] text-neutral-700">
+                    Read-only
+                  </span>
+                )}
               </div>
+              <div className="mt-1 font-mono text-3xl font-semibold tabular-nums tracking-tight text-neutral-900">
+                {formatXlm(balance)}{" "}
+                <span className="text-base font-normal text-neutral-500">XLM</span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-xs text-neutral-600">
+                <span>{shortAddr(summary.accountAddress, 10, 8)}</span>
+                <button
+                  onClick={copyAddress}
+                  className="text-neutral-400 hover:text-neutral-900"
+                  title="Copy full address"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+                <a
+                  href={`${TESTNET_EXPLORER_CONTRACT}${summary.accountAddress}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 text-neutral-400 hover:text-neutral-900"
+                  title="View on Stellar Expert"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
 
-              <div className="flex items-center gap-4">
-                <div className="text-right">
-                  <div className="text-xs text-slate-400">Testnet XLM Balance</div>
-                  <div className="font-mono text-2xl font-bold text-white">
-                    {formatXlm(balance)}{" "}
-                    <span className="text-sm font-normal text-cyan-400">XLM</span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => accountAddress && refreshAccount(accountAddress)}
-                  className="rounded-xl border border-slate-700 bg-slate-800/80 p-2.5 text-slate-300 hover:border-cyan-500/50 hover:text-white"
-                  title="Refresh on-chain state"
-                >
-                  <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-                </button>
-                <button
-                  onClick={() => {
-                    setAccountAddress(null);
-                    setSummary(null);
-                    setSponsor(null);
-                    setKeypairs([]);
-                  }}
-                  className="rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-300 hover:text-white"
-                >
-                  New Vault
-                </button>
-              </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => accountAddress && refreshAccount(accountAddress)}
+                className="rounded-lg border border-neutral-300 bg-white p-2 text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
+                title="Refresh"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              </button>
+              <button
+                onClick={() => {
+                  setAccountAddress(null);
+                  setSummary(null);
+                  setSponsor(null);
+                  setKeypairs([]);
+                  setHistory([]);
+                }}
+                className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+              >
+                Switch account
+              </button>
             </div>
           </div>
         )}
 
-        {tab === "playground" ? (
+        {tab === "verify" ? (
           <VerifierPlayground client={client} />
         ) : !summary ? (
           <VaultSetup
@@ -249,7 +237,7 @@ export default function App() {
             onVaultReady={handleVaultReady}
             onInspectAddress={handleInspectAddress}
           />
-        ) : tab === "vault" ? (
+        ) : tab === "account" ? (
           <div className="space-y-6">
             <TransferPanel
               client={client}
@@ -258,35 +246,35 @@ export default function App() {
               keypairs={keypairs}
               onTxComplete={handleTxComplete}
             />
+
             {history.length > 0 && (
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
-                <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Activity className="h-4 w-4 text-cyan-400" />
-                  Confirmed Stellar Protocol 30 Transactions
+              <section className="rounded-xl border border-neutral-200 bg-white">
+                <div className="border-b border-neutral-200 px-5 py-3 text-xs font-semibold text-neutral-900">
+                  Recent activity
                 </div>
-                <div className="mt-3 divide-y divide-slate-800/80">
+                <div className="divide-y divide-neutral-100">
                   {history.map((h) => (
                     <div
                       key={h.hash}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-xs"
                     >
                       <div>
-                        <span className="font-medium text-slate-200">{h.label}</span>
-                        <span className="ml-2 text-slate-500">{h.timestamp}</span>
+                        <span className="font-medium text-neutral-900">{h.label}</span>
+                        <span className="ml-2 text-neutral-400">{h.timestamp}</span>
                       </div>
                       <a
                         href={h.explorerUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-cyan-400 hover:underline"
+                        className="inline-flex items-center gap-1 font-mono text-neutral-600 hover:text-neutral-900"
                       >
-                        {shortAddr(h.hash, 10, 8)}
-                        <ExternalLink className="h-3 w-3" />
+                        {shortAddr(h.hash, 8, 6)}
+                        <ArrowUpRight className="h-3.5 w-3.5" />
                       </a>
                     </div>
                   ))}
                 </div>
-              </div>
+              </section>
             )}
           </div>
         ) : (
@@ -299,33 +287,32 @@ export default function App() {
             onTxComplete={handleTxComplete}
           />
         )}
+      </main>
 
-        {/* Footer Contract Links */}
-        <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-5 text-xs text-slate-500">
-          <div>
-            Aegis · Built for <span className="text-slate-300">Stellar Hacks: Full Orbit</span>{" "}
-            (Protocol 30 &ldquo;Bell&rdquo; · FIPS 204 ML-DSA)
-          </div>
-          <div className="flex flex-wrap gap-4 font-mono">
+      {/* Footer */}
+      <footer className="border-t border-neutral-200 bg-white">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-5 py-4 text-xs text-neutral-500">
+          <span>Aegis · FIPS 204 ML-DSA Smart Account</span>
+          <div className="flex gap-4 font-mono">
             <a
               href={DEPLOYMENT.explorer.pqFactory}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-cyan-400"
+              className="hover:text-neutral-900"
             >
-              Factory: {shortAddr(DEPLOYMENT.contracts.pqFactory)}
+              Factory {shortAddr(DEPLOYMENT.contracts.pqFactory, 5, 4)}
             </a>
             <a
               href={DEPLOYMENT.explorer.mlDsaVerifier}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-cyan-400"
+              className="hover:text-neutral-900"
             >
-              Verifier: {shortAddr(DEPLOYMENT.contracts.mlDsaVerifier)}
+              Verifier {shortAddr(DEPLOYMENT.contracts.mlDsaVerifier, 5, 4)}
             </a>
           </div>
-        </footer>
-      </main>
+        </div>
+      </footer>
     </div>
   );
 }

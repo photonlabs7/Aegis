@@ -14,49 +14,35 @@ import {
   keypairToSignerConfig,
 } from "@aegis/sdk";
 import { DEPLOYMENT } from "../lib/config";
-import { KeyRound, Layers, Lock, Shield, Sparkles, Upload } from "lucide-react";
 
-type PresetId = "pure_pq_65" | "hybrid_65_ed" | "enterprise_full";
+type PresetId = "hybrid_vault" | "pure_pq_65" | "locked_87";
 
 const PRESETS: Array<{
   id: PresetId;
-  name: string;
-  tag: string;
-  desc: string;
-  highlights: string[];
+  title: string;
+  spec: string;
+  summary: string;
 }> = [
   {
-    id: "enterprise_full",
-    name: "Full Enterprise PQ Vault",
-    tag: "Recommended Demo",
-    desc: "Hybrid ML-DSA-65 + Ed25519 owners, ML-DSA-44 daily session key (50 XLM cap), and 2 PQ guardians (ML-DSA-65 & ML-DSA-87).",
-    highlights: [
-      "Hybrid Defense-in-Depth -> 1-click Q-Day Lock",
-      "ML-DSA-44 Session Key (50 XLM/tx, 100 XLM/24h)",
-      "2-of-2 ML-DSA Guardian Recovery (15s timelock)",
-    ],
+    id: "hybrid_vault",
+    title: "Hybrid Vault + Guardians",
+    spec: "ML-DSA-65 + Ed25519 · ML-DSA-44 Session · 2 Guardians",
+    summary:
+      "Requires both ML-DSA-65 and Ed25519 until you enable Q-Day Lock. Includes a 50 XLM/tx daily session key and 2-of-2 ML-DSA recovery (15s demo timelock).",
   },
   {
     id: "pure_pq_65",
-    name: "Pure Post-Quantum (ML-DSA-65)",
-    tag: "NIST Level 3",
-    desc: "Strict PurePQ mode from genesis with ML-DSA-65 Owner and ML-DSA-44 bounded daily session key.",
-    highlights: [
-      "Zero classical cryptography",
-      "32-byte hash-committed keys (98.4% storage saved)",
-      "Domain-separated FIPS 204 context binding",
-    ],
+    title: "Pure Post-Quantum",
+    spec: "ML-DSA-65 Owner · ML-DSA-44 Session",
+    summary:
+      "NIST Category 3 ML-DSA-65 ownership with a bounded 50 XLM/tx ML-DSA-44 session key. No classical keys.",
   },
   {
-    id: "hybrid_65_ed",
-    name: "NIST Level 5 Vault (ML-DSA-87)",
-    tag: "Maximum Security",
-    desc: "Highest-security NIST Category 5 ML-DSA-87 (4,627B sig) with Q-Day Lock active from deployment.",
-    highlights: [
-      "Post-2030 ASD/NIST Level 5 resistance",
-      "98.8% on-chain state compression (2,592B -> 32B)",
-      "Irreversibly locked to PurePQ at genesis",
-    ],
+    id: "locked_87",
+    title: "Cold Vault (Q-Day Locked)",
+    spec: "ML-DSA-87 · PurePQ Locked",
+    summary:
+      "NIST Category 5 ML-DSA-87 only (4,627B signatures, 32B on-chain hash). Classical curves permanently disabled from deployment.",
   },
 ];
 
@@ -77,9 +63,10 @@ export function VaultSetup({
   onVaultReady: (payload: VaultCreatedPayload) => void;
   onInspectAddress: (address: string) => void;
 }) {
-  const [preset, setPreset] = useState<PresetId>("enterprise_full");
+  const [preset, setPreset] = useState<PresetId>("hybrid_vault");
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<"create" | "inspect" | "restore">("create");
   const [inspectInput, setInspectInput] = useState(DEPLOYMENT.demoAccount?.address ?? "");
   const [importPass, setImportPass] = useState("");
   const [pendingStore, setPendingStore] = useState<EncryptedKeystore | null>(null);
@@ -87,15 +74,15 @@ export function VaultSetup({
   async function handleDeploy() {
     setError(null);
     try {
-      setBusyStep("Creating & Friendbot-funding Testnet fee sponsor...");
+      setBusyStep("Funding Testnet fee sponsor...");
       const sponsor = await createTestnetSponsor();
 
-      setBusyStep("Generating NIST FIPS 204 ML-DSA keys in browser...");
+      setBusyStep("Generating FIPS 204 keys locally...");
       let keypairs: AegisKeypair[] = [];
       let policy: AccountPolicy;
       const XLM = 10_000_000n;
 
-      if (preset === "enterprise_full") {
+      if (preset === "hybrid_vault") {
         keypairs = [
           generateAegisKeypair(SignerScheme.MlDsa65, {
             label: "primary-mldsa-65",
@@ -113,12 +100,12 @@ export function VaultSetup({
             weight: 1,
           }),
           generateAegisKeypair(SignerScheme.MlDsa65, {
-            label: "guardian-1-mldsa65",
+            label: "guardian-1",
             role: SignerRole.Guardian,
             weight: 1,
           }),
           generateAegisKeypair(SignerScheme.MlDsa87, {
-            label: "guardian-2-mldsa87",
+            label: "guardian-2",
             role: SignerRole.Guardian,
             weight: 1,
           }),
@@ -161,7 +148,7 @@ export function VaultSetup({
       } else {
         keypairs = [
           generateAegisKeypair(SignerScheme.MlDsa87, {
-            label: "cold-owner-mldsa-87",
+            label: "cold-owner-87",
             role: SignerRole.Owner,
             weight: 2,
           }),
@@ -180,7 +167,7 @@ export function VaultSetup({
       }
 
       const salt = crypto.getRandomValues(new Uint8Array(32));
-      setBusyStep("Deploying deterministic C-Account via AegisFactory on Stellar Testnet...");
+      setBusyStep("Deploying contract account on Testnet...");
       const { accountAddress, tx: deployTx } = await client.deployAccount({
         factoryId: DEPLOYMENT.contracts.pqFactory,
         sponsor,
@@ -189,7 +176,7 @@ export function VaultSetup({
         policy,
       });
 
-      setBusyStep("Funding new C-Account with 500 Testnet XLM via native SAC...");
+      setBusyStep("Funding account with 500 XLM...");
       const fundTx = await client.fundAccountXlm({
         sponsor,
         accountAddress,
@@ -214,11 +201,11 @@ export function VaultSetup({
     if (!pendingStore || !importPass) return;
     setError(null);
     try {
-      setBusyStep("Decrypting AES-256-GCM keystore & funding ephemeral Testnet sponsor...");
+      setBusyStep("Decrypting keystore...");
       const keypairs = await decryptKeystore(pendingStore, importPass);
       const sponsor = await createTestnetSponsor();
       const addr = pendingStore.metadata.accountAddress;
-      if (!addr) throw new Error("Keystore missing accountAddress metadata");
+      if (!addr) throw new Error("Keystore is missing an account address.");
       onVaultReady({
         accountAddress: addr,
         sponsor,
@@ -227,123 +214,142 @@ export function VaultSetup({
         fundTxHash: "",
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to decrypt keystore");
+      setError(err instanceof Error ? err.message : "Could not decrypt keystore.");
     } finally {
       setBusyStep(null);
     }
   }
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-400">
-              <Sparkles className="h-4 w-4" />
-              Zero-Setup Testnet Deployment
-            </div>
-            <h2 className="mt-1 text-2xl font-bold text-white">
-              Deploy a Quantum-Safe Smart Account
-            </h2>
-            <p className="mt-1 text-sm text-slate-400">
-              Keys are generated locally in your browser. Aegis auto-funds an ephemeral Testnet
-              sponsor so you can execute real Protocol 30 ML-DSA transactions in one click.
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-6 grid gap-4 lg:grid-cols-3">
-          {PRESETS.map((p) => {
-            const active = preset === p.id;
-            return (
-              <button
-                key={p.id}
-                onClick={() => setPreset(p.id)}
-                className={`flex flex-col justify-between rounded-xl border p-4 text-left transition ${
-                  active
-                    ? "border-cyan-500 bg-cyan-500/10 ring-1 ring-cyan-500/40"
-                    : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">{p.name}</span>
-                    <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300">
-                      {p.tag}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-slate-400">{p.desc}</p>
-                </div>
-                <ul className="mt-4 space-y-1.5 border-t border-slate-800/80 pt-3 text-xs text-slate-300">
-                  {p.highlights.map((h) => (
-                    <li key={h} className="flex items-center gap-1.5">
-                      <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      <span>{h}</span>
-                    </li>
-                  ))}
-                </ul>
-              </button>
-            );
-          })}
-        </div>
-
-        {error && (
-          <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-            {error}
-          </div>
-        )}
-
-        <div className="mt-6 flex flex-wrap items-center gap-4">
-          <button
-            disabled={!!busyStep}
-            onClick={handleDeploy}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 hover:from-cyan-400 hover:to-indigo-400 disabled:opacity-50"
-          >
-            <Layers className="h-4 w-4" />
-            {busyStep ? busyStep : "Deploy & Fund 500 XLM on Stellar Testnet"}
-          </button>
-        </div>
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
+          Quantum-safe accounts on Stellar
+        </h1>
+        <p className="mt-1.5 text-sm text-neutral-600">
+          Soroban smart accounts verified natively with NIST FIPS 204 ML-DSA on Protocol 30.
+          Keys stay in your browser; only 32-byte key hashes are stored on-chain.
+        </p>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <KeyRound className="h-4 w-4 text-cyan-400" />
-            Inspect Any Deployed Aegis C-Account (Read-Only)
+      {/* Sub-mode switcher */}
+      <div className="flex gap-5 border-b border-neutral-200 text-sm">
+        {(
+          [
+            ["create", "New account"],
+            ["inspect", "Inspect address"],
+            ["restore", "Restore backup"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => {
+              setMode(id);
+              setError(null);
+            }}
+            className={`-mb-px border-b-2 pb-2.5 font-medium transition-colors ${
+              mode === id
+                ? "border-neutral-900 text-neutral-900"
+                : "border-transparent text-neutral-500 hover:text-neutral-800"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {mode === "create" && (
+        <div className="space-y-5">
+          <div className="divide-y divide-neutral-200 overflow-hidden rounded-xl border border-neutral-200 bg-white">
+            {PRESETS.map((p) => {
+              const selected = preset === p.id;
+              return (
+                <label
+                  key={p.id}
+                  onClick={() => setPreset(p.id)}
+                  className={`flex cursor-pointer items-start gap-3.5 p-4 transition-colors ${
+                    selected ? "bg-neutral-50" : "hover:bg-neutral-50/60"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="preset"
+                    checked={selected}
+                    onChange={() => setPreset(p.id)}
+                    className="mt-1 h-4 w-4 accent-neutral-900"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-sm font-medium text-neutral-900">{p.title}</span>
+                      <span className="font-mono text-xs text-neutral-500">{p.spec}</span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-neutral-600">{p.summary}</p>
+                  </div>
+                </label>
+              );
+            })}
           </div>
-          <p className="mt-1 text-xs text-slate-400">
-            View live on-chain signers, policy, spending limits, and recovery status on Stellar
-            Testnet.
+
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+              {error}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-neutral-500">
+              Deploys via factory and funds 500 Testnet XLM automatically.
+            </p>
+            <button
+              disabled={!!busyStep}
+              onClick={handleDeploy}
+              className="rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busyStep ?? "Deploy account"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mode === "inspect" && (
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+          <label className="block text-xs font-medium text-neutral-700">
+            Contract account address
+          </label>
+          <p className="mt-0.5 text-xs text-neutral-500">
+            Pre-filled with our live verified Testnet account. Inspect signers, policy, and balance
+            read-only.
           </p>
           <div className="mt-3 flex gap-2">
             <input
               value={inspectInput}
               onChange={(e) => setInspectInput(e.target.value)}
               placeholder="C..."
-              className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-200 focus:border-cyan-500 focus:outline-none"
+              className="flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
             />
             <button
-              disabled={!inspectInput.startsWith("C")}
+              disabled={!inspectInput.trim().startsWith("C")}
               onClick={() => onInspectAddress(inspectInput.trim())}
-              className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:border-cyan-500/60 disabled:opacity-40"
+              className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
             >
-              Inspect
+              Open
             </button>
           </div>
         </div>
+      )}
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Lock className="h-4 w-4 text-emerald-400" />
-            Restore Encrypted AES-256-GCM Keystore
+      {mode === "restore" && (
+        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white p-5">
+          <div>
+            <div className="text-sm font-medium text-neutral-900">Restore encrypted keystore</div>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              Import an AES-256-GCM <code>.aegis.json</code> backup exported from Aegis.
+            </p>
           </div>
-          <p className="mt-1 text-xs text-slate-400">
-            Load a previously exported <code>.aegis.json</code> encrypted post-quantum backup.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/60">
-              <Upload className="h-3.5 w-3.5" />
-              {pendingStore ? `Loaded (${pendingStore.metadata.keyCount} keys)` : "Choose JSON"}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="cursor-pointer rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-medium text-neutral-800 hover:bg-neutral-50">
+              {pendingStore ? `Selected (${pendingStore.metadata.keyCount} keys)` : "Choose file"}
               <input
                 type="file"
                 accept=".json"
@@ -351,11 +357,17 @@ export function VaultSetup({
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;
-                  const txt = await file.text();
-                  setPendingStore(JSON.parse(txt) as EncryptedKeystore);
+                  try {
+                    const txt = await file.text();
+                    setPendingStore(JSON.parse(txt) as EncryptedKeystore);
+                    setError(null);
+                  } catch {
+                    setError("Invalid JSON file.");
+                  }
                 }}
               />
             </label>
+
             {pendingStore && (
               <>
                 <input
@@ -363,19 +375,26 @@ export function VaultSetup({
                   value={importPass}
                   onChange={(e) => setImportPass(e.target.value)}
                   placeholder="Passphrase"
-                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                  className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
                 />
                 <button
+                  disabled={!!busyStep || !importPass}
                   onClick={handleImportDecrypt}
-                  className="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950"
+                  className="rounded-lg bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                 >
-                  Unlock
+                  {busyStep ?? "Unlock"}
                 </button>
               </>
             )}
           </div>
+
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {error}
+            </div>
+          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

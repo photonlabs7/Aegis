@@ -8,18 +8,12 @@ import {
   SCHEME_SPECS,
   SignerRole,
   TxResult,
+  bytesToHex,
   fundWithFriendbot,
   isPostQuantumScheme,
 } from "@aegis/sdk";
 import { formatXlm, parseXlmToStroops } from "../lib/config";
-import {
-  ArrowUpRight,
-  CheckCircle2,
-  ExternalLink,
-  Send,
-  ShieldAlert,
-  Sparkles,
-} from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 
 export function TransferPanel({
   client,
@@ -46,16 +40,12 @@ export function TransferPanel({
   const [error, setError] = useState<string | null>(null);
   const [lastTx, setLastTx] = useState<TxResult | null>(null);
 
-  const usableKeys = keypairs.filter((k) => {
-    const onChain = summary.signers.find(
-      (s) =>
-        Array.from(s.keyId)
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("") === k.keyIdHex
-    );
-    return k.role !== SignerRole.Guardian && onChain?.active !== false;
-  });
-
+  const activeIds = new Set(
+    summary.signers.filter((s) => s.active).map((s) => bytesToHex(s.keyId))
+  );
+  const usableKeys = keypairs.filter(
+    (k) => k.role !== SignerRole.Guardian && activeIds.has(k.keyIdHex)
+  );
   const selectedKeys = usableKeys.filter((k) => selectedIds.includes(k.keyIdHex));
 
   function toggleKey(id: string) {
@@ -63,7 +53,7 @@ export function TransferPanel({
   }
 
   async function generateRecipient() {
-    setBusy("Creating & funding fresh Testnet recipient...");
+    setBusy("Funding recipient...");
     setError(null);
     try {
       const kp = Keypair.random();
@@ -76,17 +66,18 @@ export function TransferPanel({
     }
   }
 
-  async function handleSend() {
+  async function handleSend(e: React.FormEvent) {
+    e.preventDefault();
     if (!sponsor) {
-      setError("Read-only mode: deploy or restore a vault to sign transactions.");
+      setError("This account is open in read-only mode.");
       return;
     }
     if (!recipient.trim()) {
-      setError("Enter a recipient address or click Generate Testnet Recipient.");
+      setError("Enter a recipient address.");
       return;
     }
     if (selectedKeys.length === 0) {
-      setError("Select at least one signer key.");
+      setError("Select at least one signer.");
       return;
     }
 
@@ -94,7 +85,7 @@ export function TransferPanel({
     setLastTx(null);
     try {
       const stroops = parseXlmToStroops(amount);
-      setBusy("Signing authorization payload with ML-DSA & submitting to Stellar Testnet...");
+      setBusy("Signing & submitting...");
       const tx = await client.transferToken({
         sponsor,
         accountAddress: summary.accountAddress,
@@ -105,7 +96,7 @@ export function TransferPanel({
       setLastTx(tx);
       onTxComplete(
         tx,
-        `Transfer ${amount} XLM (${selectedKeys.map((k) => SCHEME_SPECS[k.scheme].name).join(" + ")})`
+        `Sent ${amount} XLM (${selectedKeys.map((k) => SCHEME_SPECS[k.scheme].name).join(" + ")})`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -114,7 +105,7 @@ export function TransferPanel({
     }
   }
 
-  // Pre-flight policy status hint
+  // Policy hint for currently selected signers
   const pqCount = selectedKeys.filter((k) => isPostQuantumScheme(k.scheme)).length;
   const classicalCount = selectedKeys.filter((k) => !isPostQuantumScheme(k.scheme)).length;
   const ownerWeight = selectedKeys
@@ -122,194 +113,164 @@ export function TransferPanel({
     .reduce((a, b) => a + b.weight, 0);
   const totalWeight = selectedKeys.reduce((a, b) => a + b.weight, 0);
 
-  let preflightMsg = "Ready to sign";
-  let preflightOk = true;
-  if (selectedKeys.length === 0) {
-    preflightMsg = "Select signer(s) below";
-    preflightOk = false;
+  let statusText = "";
+  let willReject = false;
+  if (usableKeys.length === 0) {
+    statusText = "Read-only session";
+  } else if (selectedKeys.length === 0) {
+    statusText = "Select signers below";
+    willReject = true;
   } else if (
     (summary.policy.qDayLocked || summary.policy.authMode === AuthMode.PurePQ) &&
     classicalCount > 0
   ) {
-    preflightMsg = "On-chain will REJECT: PurePQ / Q-Day Lock forbids classical signers";
-    preflightOk = false;
+    statusText = "Will reject on-chain: classical key blocked by PurePQ";
+    willReject = true;
   } else if (
     summary.policy.authMode === AuthMode.HybridRequired &&
     (pqCount === 0 || classicalCount === 0)
   ) {
-    preflightMsg = "On-chain will REJECT: Hybrid mode requires BOTH ML-DSA + Classical signer";
-    preflightOk = false;
+    statusText = "Will reject on-chain: hybrid requires ML-DSA + classical";
+    willReject = true;
   } else if (ownerWeight >= summary.policy.adminThreshold) {
-    preflightMsg = `Full Owner Quorum (weight ${ownerWeight}/${summary.policy.adminThreshold}) — uncapped transfer`;
+    statusText = `Owner quorum (${ownerWeight}/${summary.policy.adminThreshold}) · no spend limit`;
   } else if (totalWeight >= summary.policy.transferThreshold && summary.policy.sessionTxLimit > 0n) {
-    preflightMsg = `Session Fast-Path (cap ${formatXlm(summary.policy.sessionTxLimit)} XLM/tx, ${formatXlm(summary.policy.sessionDailyLimit)} XLM/24h)`;
+    statusText = `Session limit: ${formatXlm(summary.policy.sessionTxLimit)} XLM/tx · ${formatXlm(
+      summary.policy.sessionDailyLimit
+    )} XLM/24h`;
   } else {
-    preflightMsg = `On-chain will REJECT: weight ${totalWeight} below threshold`;
-    preflightOk = false;
+    statusText = `Will reject on-chain: weight ${totalWeight} below threshold`;
+    willReject = true;
   }
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-semibold text-white">Quantum-Safe XLM Transfer</h3>
-          <p className="text-xs text-slate-400">
-            Executes native SAC <code>transfer()</code> authorized via{" "}
-            <code>pq-account::__check_auth</code>
-          </p>
-        </div>
+    <form
+      onSubmit={handleSend}
+      className="rounded-xl border border-neutral-200 bg-white p-5 space-y-5"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold text-neutral-900">Send XLM</h2>
         <span
-          className={`rounded-full border px-3 py-1 text-xs font-medium ${
-            preflightOk
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-              : "border-amber-500/40 bg-amber-500/10 text-amber-300"
+          className={`text-xs ${
+            willReject ? "text-amber-700" : "text-neutral-500"
           }`}
         >
-          {preflightMsg}
+          {statusText}
         </span>
       </div>
 
-      <div className="mt-5 grid gap-4 md:grid-cols-3">
-        <div className="md:col-span-2">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="sm:col-span-2">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Recipient Address (G... or C...)
-            </label>
+            <label className="text-xs font-medium text-neutral-700">Recipient</label>
             <button
               type="button"
               disabled={!!busy}
               onClick={generateRecipient}
-              className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
+              className="text-xs text-neutral-500 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-900"
             >
-              <Sparkles className="h-3 w-3" />
-              Generate Funded Testnet Recipient
+              Generate testnet address
             </button>
           </div>
           <input
             value={recipient}
             onChange={(e) => setRecipient(e.target.value)}
             placeholder="G... or C..."
-            className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white focus:border-cyan-500 focus:outline-none"
+            className="mt-1.5 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
           />
         </div>
+
         <div>
-          <label className="block text-xs font-medium uppercase tracking-wider text-slate-400">
-            Amount (XLM)
-          </label>
+          <label className="block text-xs font-medium text-neutral-700">Amount (XLM)</label>
           <input
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white focus:border-cyan-500 focus:outline-none"
+            className="mt-1.5 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono text-sm tabular-nums text-neutral-900 focus:border-neutral-900 focus:outline-none"
           />
         </div>
       </div>
 
-      <div className="mt-5">
-        <label className="block text-xs font-medium uppercase tracking-wider text-slate-400">
-          Select Signing Keys (Try valid quorums OR intentionally test policy rejections!)
-        </label>
-        <div className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {usableKeys.map((kp) => {
-            const spec = SCHEME_SPECS[kp.scheme];
-            const checked = selectedIds.includes(kp.keyIdHex);
-            return (
-              <button
-                key={kp.keyIdHex}
-                type="button"
-                onClick={() => toggleKey(kp.keyIdHex)}
-                className={`rounded-xl border p-3 text-left transition ${
-                  checked
-                    ? "border-cyan-500 bg-cyan-500/10"
-                    : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-semibold text-white">{kp.label}</span>
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                      spec.isPostQuantum
-                        ? "bg-emerald-500/20 text-emerald-300"
-                        : "bg-amber-500/20 text-amber-300"
-                    }`}
-                  >
-                    {spec.name}
+      {usableKeys.length > 0 && (
+        <div>
+          <div className="text-xs font-medium text-neutral-700">Sign with</div>
+          <div className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200">
+            {usableKeys.map((kp) => {
+              const spec = SCHEME_SPECS[kp.scheme];
+              const checked = selectedIds.includes(kp.keyIdHex);
+              return (
+                <label
+                  key={kp.keyIdHex}
+                  className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-xs hover:bg-neutral-50"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleKey(kp.keyIdHex)}
+                      className="h-3.5 w-3.5 accent-neutral-900"
+                    />
+                    <span className="font-medium text-neutral-900">{kp.label}</span>
+                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[11px] text-neutral-700">
+                      {spec.name}
+                    </span>
                   </span>
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>
-                    {kp.role === SignerRole.Owner ? "Owner" : "Session"} · Weight {kp.weight}
+                  <span className="font-mono text-[11px] text-neutral-500">
+                    {kp.role === SignerRole.Owner ? "Owner" : "Session"} · w={kp.weight} ·{" "}
+                    {spec.signatureBytes.toLocaleString()}B
                   </span>
-                  <span className="font-mono">{spec.signatureBytes}B sig</span>
-                </div>
-              </button>
-            );
-          })}
-          {usableKeys.length === 0 && (
-            <div className="col-span-full rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-xs text-slate-400">
-              No local signing keys loaded (read-only inspection mode).
-            </div>
-          )}
-        </div>
-      </div>
-
-      {error && (
-        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-          <div className="break-all">{error}</div>
+                </label>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      <div className="mt-5 flex items-center gap-3">
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 font-mono text-xs text-red-700 break-all">
+          {error}
+        </div>
+      )}
+
+      <div className="flex items-center justify-end">
         <button
+          type="submit"
           disabled={!!busy || !sponsor}
-          onClick={handleSend}
-          className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-40"
+          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Send className="h-4 w-4" />
-          {busy ? busy : "Sign & Broadcast on Stellar Testnet"}
+          {busy ?? "Sign & send"}
         </button>
       </div>
 
       {lastTx && (
-        <div className="mt-5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4">
+        <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
-              <CheckCircle2 className="h-4 w-4" />
-              Confirmed on Stellar Protocol 30 (Ledger #{lastTx.ledger})
-            </div>
+            <span className="font-medium text-emerald-700">
+              Confirmed · Ledger #{lastTx.ledger}
+            </span>
             <a
               href={lastTx.explorerUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-mono text-xs text-cyan-300 hover:underline"
+              className="inline-flex items-center gap-1 font-mono text-neutral-700 hover:text-neutral-900"
             >
-              {lastTx.hash.slice(0, 14)}... <ExternalLink className="h-3.5 w-3.5" />
+              {lastTx.hash.slice(0, 12)}…{lastTx.hash.slice(-6)}
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           </div>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="mt-2.5 space-y-1.5 border-t border-neutral-200 pt-2.5 font-mono text-[11px] text-neutral-600">
             {lastTx.telemetry.map((t, i) => (
-              <div
-                key={`${t.label}-${i}`}
-                className="rounded-lg bg-slate-950/70 p-3 font-mono text-xs text-slate-300"
-              >
-                <div className="flex items-center justify-between text-cyan-300">
-                  <span>
-                    {t.label} ({SCHEME_SPECS[t.scheme].name})
-                  </span>
-                  <span>{t.signDurationMs} ms</span>
-                </div>
-                <div className="mt-1 text-[11px] text-slate-400">
-                  PK: {t.publicKeyBytes}B → 32B on-chain ({t.storageSavingsPct}% saved) · Sig:{" "}
-                  {t.signatureBytes}B
-                </div>
-                <div className="mt-0.5 truncate text-[11px] text-slate-500">
-                  ctx: {t.domainContext}
-                </div>
+              <div key={`${t.label}-${i}`} className="flex flex-wrap justify-between gap-2">
+                <span>
+                  {t.label} ({SCHEME_SPECS[t.scheme].name}) — {t.signDurationMs}ms
+                </span>
+                <span>
+                  pk {t.publicKeyBytes}B → 32B hash · sig {t.signatureBytes}B
+                </span>
               </div>
             ))}
           </div>
         </div>
       )}
-    </div>
+    </form>
   );
 }
