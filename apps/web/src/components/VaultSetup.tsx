@@ -26,23 +26,23 @@ const PRESETS: Array<{
   {
     id: "hybrid_vault",
     title: "Hybrid Vault + Guardians",
-    spec: "ML-DSA-65 + Ed25519 · ML-DSA-44 Session · 2 Guardians",
+    spec: "ML-DSA-65 + Ed25519 · Daily session key · 2 guardians",
     summary:
-      "Requires both ML-DSA-65 and Ed25519 until you enable Q-Day Lock. Includes a 50 XLM/tx daily session key and 2-of-2 ML-DSA recovery (15s demo timelock).",
+      "Requires both post-quantum and classical signatures until you enable Q-Day Lock. Includes a 50 XLM daily spending key and 2-of-2 guardian recovery.",
   },
   {
     id: "pure_pq_65",
     title: "Pure Post-Quantum",
-    spec: "ML-DSA-65 Owner · ML-DSA-44 Session",
+    spec: "ML-DSA-65 owner · ML-DSA-44 session key",
     summary:
-      "NIST Category 3 ML-DSA-65 ownership with a bounded 50 XLM/tx ML-DSA-44 session key. No classical keys.",
+      "Post-quantum ownership from day one, paired with a daily spending key capped at 50 XLM per transfer.",
   },
   {
     id: "locked_87",
     title: "Cold Vault (Q-Day Locked)",
-    spec: "ML-DSA-87 · PurePQ Locked",
+    spec: "ML-DSA-87 only · Locked",
     summary:
-      "NIST Category 5 ML-DSA-87 only (4,627B signatures, 32B on-chain hash). Classical curves permanently disabled from deployment.",
+      "Maximum NIST Level 5 post-quantum security. Classical keys are permanently disabled from creation.",
   },
 ];
 
@@ -74,10 +74,10 @@ export function VaultSetup({
   async function handleDeploy() {
     setError(null);
     try {
-      setBusyStep("Funding Testnet fee sponsor...");
+      setBusyStep("Preparing Testnet account...");
       const sponsor = await createTestnetSponsor();
 
-      setBusyStep("Generating FIPS 204 keys locally...");
+      setBusyStep("Generating keys in browser...");
       let keypairs: AegisKeypair[] = [];
       let policy: AccountPolicy;
       const XLM = 10_000_000n;
@@ -167,7 +167,7 @@ export function VaultSetup({
       }
 
       const salt = crypto.getRandomValues(new Uint8Array(32));
-      setBusyStep("Deploying contract account on Testnet...");
+      setBusyStep("Deploying smart account...");
       const { accountAddress, tx: deployTx } = await client.deployAccount({
         factoryId: DEPLOYMENT.contracts.pqFactory,
         sponsor,
@@ -176,7 +176,7 @@ export function VaultSetup({
         policy,
       });
 
-      setBusyStep("Funding account with 500 XLM...");
+      setBusyStep("Funding with 500 Testnet XLM...");
       const fundTx = await client.fundAccountXlm({
         sponsor,
         accountAddress,
@@ -227,8 +227,8 @@ export function VaultSetup({
           Quantum-safe accounts on Stellar
         </h1>
         <p className="mt-1.5 text-sm text-neutral-600">
-          Soroban smart accounts verified natively with NIST FIPS 204 ML-DSA on Protocol 30.
-          Keys stay in your browser; only 32-byte key hashes are stored on-chain.
+          Smart accounts protected by post-quantum ML-DSA signatures. Private keys stay in your
+          browser; only compact key hashes live on-chain.
         </p>
       </div>
 
@@ -298,7 +298,7 @@ export function VaultSetup({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-neutral-500">
-              Deploys via factory and funds 500 Testnet XLM automatically.
+              Deploys a new contract account and funds 500 Testnet XLM automatically.
             </p>
             <button
               disabled={!!busyStep}
@@ -343,7 +343,7 @@ export function VaultSetup({
           <div>
             <div className="text-sm font-medium text-neutral-900">Restore encrypted keystore</div>
             <p className="mt-0.5 text-xs text-neutral-500">
-              Import an AES-256-GCM <code>.aegis.json</code> backup exported from Aegis.
+              Import an encrypted <code>.aegis.json</code> backup file to restore your keys.
             </p>
           </div>
 

@@ -124,22 +124,22 @@ export function TransferPanel({
     (summary.policy.qDayLocked || summary.policy.authMode === AuthMode.PurePQ) &&
     classicalCount > 0
   ) {
-    statusText = "Will reject on-chain: classical key blocked by PurePQ";
+    statusText = "Blocked: only post-quantum keys are allowed";
     willReject = true;
   } else if (
     summary.policy.authMode === AuthMode.HybridRequired &&
     (pqCount === 0 || classicalCount === 0)
   ) {
-    statusText = "Will reject on-chain: hybrid requires ML-DSA + classical";
+    statusText = "Hybrid mode requires both an ML-DSA and a classical key";
     willReject = true;
   } else if (ownerWeight >= summary.policy.adminThreshold) {
-    statusText = `Owner quorum (${ownerWeight}/${summary.policy.adminThreshold}) · no spend limit`;
+    statusText = "Owner authorization · no spending cap";
   } else if (totalWeight >= summary.policy.transferThreshold && summary.policy.sessionTxLimit > 0n) {
-    statusText = `Session limit: ${formatXlm(summary.policy.sessionTxLimit)} XLM/tx · ${formatXlm(
+    statusText = `Daily session key · up to ${formatXlm(summary.policy.sessionTxLimit)} XLM/tx (${formatXlm(
       summary.policy.sessionDailyLimit
-    )} XLM/24h`;
+    )} XLM/24h)`;
   } else {
-    statusText = `Will reject on-chain: weight ${totalWeight} below threshold`;
+    statusText = "Insufficient signing weight for this transfer";
     willReject = true;
   }
 
@@ -215,8 +215,8 @@ export function TransferPanel({
                     </span>
                   </span>
                   <span className="font-mono text-[11px] text-neutral-500">
-                    {kp.role === SignerRole.Owner ? "Owner" : "Session"} · w={kp.weight} ·{" "}
-                    {spec.signatureBytes.toLocaleString()}B
+                    {kp.role === SignerRole.Owner ? "Owner" : "Session"} · Weight {kp.weight} ·{" "}
+                    {spec.signatureBytes.toLocaleString()} B
                   </span>
                 </label>
               );
@@ -261,10 +261,11 @@ export function TransferPanel({
             {lastTx.telemetry.map((t, i) => (
               <div key={`${t.label}-${i}`} className="flex flex-wrap justify-between gap-2">
                 <span>
-                  {t.label} ({SCHEME_SPECS[t.scheme].name}) — {t.signDurationMs}ms
+                  {t.label} ({SCHEME_SPECS[t.scheme].name}) · signed in {t.signDurationMs} ms
                 </span>
                 <span>
-                  pk {t.publicKeyBytes}B → 32B hash · sig {t.signatureBytes}B
+                  Key {t.publicKeyBytes.toLocaleString()} B (32 B on-chain) · Sig{" "}
+                  {t.signatureBytes.toLocaleString()} B
                 </span>
               </div>
             ))}

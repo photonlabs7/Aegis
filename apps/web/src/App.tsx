@@ -122,7 +122,7 @@ export default function App() {
             <span className="text-sm font-semibold tracking-tight text-neutral-900">Aegis</span>
             <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Testnet · Protocol 30
+              Stellar Testnet
             </span>
           </div>
 
@@ -292,7 +292,7 @@ export default function App() {
       {/* Footer */}
       <footer className="border-t border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-5 py-4 text-xs text-neutral-500">
-          <span>Aegis · FIPS 204 ML-DSA Smart Account</span>
+          <span>Aegis · Quantum-Safe Smart Account on Stellar</span>
           <div className="flex gap-4 font-mono">
             <a
               href={DEPLOYMENT.explorer.pqFactory}

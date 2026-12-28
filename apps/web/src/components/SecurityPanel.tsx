@@ -220,7 +220,7 @@ export function SecurityPanel({
               Signers ({summary.signers.length})
             </h2>
             <p className="text-xs text-neutral-500">
-              Stored on-chain as 32-byte SHA-256 commitments.
+              Only 32-byte key hashes are stored on-chain.
             </p>
           </div>
           {sponsor && (
@@ -229,7 +229,7 @@ export function SecurityPanel({
               onClick={handleRotateToMlDsa87}
               className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
             >
-              {busy?.startsWith("Rotating") ? busy : "Rotate owner → ML-DSA-87"}
+              {busy?.startsWith("Rotating") ? busy : "Upgrade owner to ML-DSA-87"}
             </button>
           )}
         </div>
@@ -289,15 +289,15 @@ export function SecurityPanel({
             <div className="text-sm font-semibold text-neutral-900">Authentication mode</div>
             <p className="mt-0.5 text-xs text-neutral-500">
               {summary.policy.qDayLocked
-                ? "Q-Day Lock is permanently active. Only ML-DSA signatures are accepted."
+                ? "Q-Day Lock is permanently active. Only post-quantum ML-DSA signatures are accepted."
                 : summary.policy.authMode === AuthMode.HybridRequired
-                ? "Hybrid mode requires both an ML-DSA and a classical signature. Activate Q-Day Lock to permanently disable classical keys."
-                : "PurePQ mode accepts only ML-DSA signatures."}
+                ? "Hybrid mode requires both a post-quantum and a classical signature. Enable Q-Day Lock to permanently disable classical keys."
+                : "Post-quantum only mode accepts ML-DSA signatures."}
             </p>
           </div>
           {summary.policy.qDayLocked ? (
-            <span className="rounded-md bg-neutral-900 px-2.5 py-1 font-mono text-xs text-white">
-              PurePQ · Locked
+            <span className="rounded-md bg-neutral-900 px-2.5 py-1 text-xs font-medium text-white">
+              Post-quantum only (Locked)
             </span>
           ) : sponsor ? (
             <button
@@ -308,8 +308,8 @@ export function SecurityPanel({
               {busy?.startsWith("Activating") ? busy : "Activate Q-Day Lock"}
             </button>
           ) : (
-            <span className="font-mono text-xs text-neutral-600">
-              {summary.policy.authMode === AuthMode.HybridRequired ? "Hybrid" : "PurePQ"}
+            <span className="text-xs font-medium text-neutral-600">
+              {summary.policy.authMode === AuthMode.HybridRequired ? "Hybrid" : "Post-quantum only"}
             </span>
           )}
         </div>
@@ -392,7 +392,7 @@ export function SecurityPanel({
           <div className="p-5">
             <div className="text-sm font-semibold text-neutral-900">Encrypted backup</div>
             <p className="mt-0.5 text-xs text-neutral-500">
-              Export local ML-DSA keys encrypted with PBKDF2-SHA256 + AES-256-GCM.
+              Download your local keys as a password-encrypted JSON file.
             </p>
             <div className="mt-3 flex gap-2">
               <input

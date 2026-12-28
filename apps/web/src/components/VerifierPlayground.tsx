@@ -12,15 +12,15 @@ import { DEPLOYMENT, shortAddr } from "../lib/config";
 import { ArrowUpRight } from "lucide-react";
 
 const LEVELS = [
-  { scheme: SignerScheme.MlDsa44, level: SecurityLevel.MlDsa44 },
-  { scheme: SignerScheme.MlDsa65, level: SecurityLevel.MlDsa65 },
-  { scheme: SignerScheme.MlDsa87, level: SecurityLevel.MlDsa87 },
+  { scheme: SignerScheme.MlDsa44, level: SecurityLevel.MlDsa44, tier: "NIST Level 2" },
+  { scheme: SignerScheme.MlDsa65, level: SecurityLevel.MlDsa65, tier: "NIST Level 3" },
+  { scheme: SignerScheme.MlDsa87, level: SecurityLevel.MlDsa87, tier: "NIST Level 5" },
 ] as const;
 
 export function VerifierPlayground({ client }: { client: AegisClient }) {
   const [selectedIdx, setSelectedIdx] = useState(1);
-  const [message, setMessage] = useState("Stellar Protocol 30 Bell — FIPS 204 test message");
-  const [context, setContext] = useState("aegis:v1:verifier");
+  const [message, setMessage] = useState("Hello from Aegis on Stellar Testnet");
+  const [context, setContext] = useState("aegis:v1:verify");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{
     ok: boolean;
@@ -63,8 +63,8 @@ export function VerifierPlayground({ client }: { client: AegisClient }) {
         setResult({
           ok,
           tampered: false,
-          headline: `Verified on-chain (${spec.name})`,
-          detail: `CAP-0087 host accepted the ${sig.length.toLocaleString()}-byte signature with context "${context}".`,
+          headline: `Verified on Stellar Testnet (${spec.name})`,
+          detail: `Stellar accepted the ${sig.length.toLocaleString()}-byte signature with context "${context}".`,
           keyIdHex: kp.keyIdHex,
           sigHex: bytesToHex(sig),
           signMs: telemetry.signDurationMs,
@@ -78,9 +78,11 @@ export function VerifierPlayground({ client }: { client: AegisClient }) {
           ok: false,
           tampered: tamper,
           headline: tamper
-            ? "Tampered signature rejected by Protocol 30 host"
+            ? "Tampered signature rejected on Stellar Testnet"
             : "Verification failed",
-          detail: msg.slice(0, 220),
+          detail: tamper
+            ? "Flipping 1 bit in the signature caused on-chain verification to fail as expected."
+            : msg.slice(0, 220),
           keyIdHex: kp.keyIdHex,
           sigHex: bytesToHex(sig),
           signMs: telemetry.signDurationMs,
@@ -99,11 +101,10 @@ export function VerifierPlayground({ client }: { client: AegisClient }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
-            Verify ML-DSA signature
+            Verify a post-quantum signature
           </h1>
           <p className="mt-1 text-xs text-neutral-500">
-            Sign in-browser with <code>@noble/post-quantum</code> and verify against the live
-            Protocol 30 verifier contract.
+            Test FIPS 204 ML-DSA signatures directly on Stellar Testnet.
           </p>
         </div>
         <a
@@ -134,9 +135,7 @@ export function VerifierPlayground({ client }: { client: AegisClient }) {
                 }`}
               >
                 <div>{s.name}</div>
-                <div className="font-mono text-[10px] text-neutral-500">
-                  {s.publicKeyBytes}B / {s.signatureBytes}B
-                </div>
+                <div className="text-[10px] text-neutral-500">{item.tier}</div>
               </button>
             );
           })}
@@ -153,7 +152,7 @@ export function VerifierPlayground({ client }: { client: AegisClient }) {
           </div>
           <div>
             <label className="block text-xs font-medium text-neutral-700">
-              Domain context (FIPS 204, ≤255B)
+              Domain context (optional, max 255 bytes)
             </label>
             <input
               value={context}
@@ -195,11 +194,11 @@ export function VerifierPlayground({ client }: { client: AegisClient }) {
             {result.keyIdHex && (
               <div className="mt-3 space-y-1 border-t border-black/10 pt-2.5 font-mono text-[11px] text-neutral-600">
                 <div>
-                  key_id (32B): {result.keyIdHex.slice(0, 32)}… · sign {result.signMs}ms · rpc{" "}
-                  {result.verifyMs}ms
+                  Key hash: {result.keyIdHex.slice(0, 24)}… · Signed in {result.signMs} ms ·
+                  Verified in {result.verifyMs} ms
                 </div>
                 <div className="truncate">
-                  sig ({result.sigBytes}B): {result.sigHex?.slice(0, 80)}…
+                  Signature ({result.sigBytes?.toLocaleString()} B): {result.sigHex?.slice(0, 72)}…
                 </div>
               </div>
             )}
