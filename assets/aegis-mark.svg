@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <path
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+    d="M256 48L426 112V244C426 352 352 428 256 462C160 428 86 352 86 244V112L256 48ZM256 126L156 348H206L256 234L306 348H356L256 126Z"
+    fill="#111827"
+  />
+  <path
+    d="M256 296L280 320L256 344L232 320L256 296Z"
+    fill="#FFFFFF"
+  />
+</svg>

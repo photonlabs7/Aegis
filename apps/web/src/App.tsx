@@ -172,9 +172,24 @@ export default function App() {
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => setTab(isReadOnly ? "security" : "account")}
-              className="text-sm font-semibold tracking-tight text-neutral-900 hover:opacity-75"
+              className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight text-neutral-900 hover:opacity-75"
             >
-              Aegis
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 512 512"
+                fill="none"
+                className="h-5 w-5"
+                aria-hidden="true"
+              >
+                <path
+                  fillRule="evenodd"
+                  clipRule="evenodd"
+                  d="M256 48L426 112V244C426 352 352 428 256 462C160 428 86 352 86 244V112L256 48ZM256 126L156 348H206L256 234L306 348H356L256 126Z"
+                  fill="currentColor"
+                />
+                <path d="M256 296L280 320L256 344L232 320L256 296Z" fill="#FFFFFF" />
+              </svg>
+              <span>Aegis</span>
             </button>
             <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
